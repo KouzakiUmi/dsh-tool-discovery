@@ -23,6 +23,17 @@ Nothing in this file is a product-acceptance statement. For the authoritative pe
 what is verified, what is unverified, and what this version refuses to support — see
 [`plugin/docs/05-current-status.md`](plugin/docs/05-current-status.md).
 
+## [0.7.2] — 2026-11-29
+
+### Added
+
+- Add an offline source-maintenance scanner for verified unpacked DSH artifacts.
+  It reports candidate core tool names, source files, and differences for manual review.
+  Reports are marked incomplete and saved only to a new file outside the artifact.
+- Add portable scanner tests and document how to turn candidates into an audited inventory.
+
+This maintenance release keeps the existing npm and GitHub artifact file list.
+
 ## [0.7.1] — 2026-11-29
 
 ### Fixed

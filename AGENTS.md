@@ -38,6 +38,7 @@
 关键验收包括：隐藏 global 工具未 load 不披露也不执行；own-scope 工具披露（遮不住）但未 admitted 时不执行（gateOwnScopeTools=true）；同响应 load 不追认执行；合法下一轮调用可用；tool_unload 后下步不在声明且不可执行；换版/撤权后不执行；admission 在 storageDomain 可用时 durable；own-only 恢复与跨会话隔离；插件卸载不复活旧 runtime；配置保存和中英文界面接线正确。
 
 - 单测：`npm test`；组合：`npm run test:composition`；一致性：`npm run check`；质量数据集：`npm run check:quality`。
+- 核心工具基线跟版：`node scripts/scan-core-tools.mjs --root <已核验的解包安装根> [--out <候选清单.json>]`，只报告静态候选与差异；按实际注册核验后再更新 `plugin/domain/core-tools.mjs`；契约见 `plugin/docs/12-core-tools-maintenance.md`。
 - 组合测试使用真实公共 DSH 服务、mock provider 和测试自有临时存储，不操作用户 profile 或真实模型。
 - 宿主解析锚点由 `DSH_INSTALL_ROOT` 指定（rc.1 解包：`.probe/install-root-rc1`）；测试依赖必须来自已核实的安装。
 - 类型、静态检查、单测、组合、GUI 和真实 provider 验证分别报告；测试通过不代表全版本兼容或安装生效。

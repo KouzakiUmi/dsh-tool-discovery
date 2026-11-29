@@ -1,7 +1,7 @@
 {
   "name": "dsh-tool-discovery",
   "description": "Progressive tool discovery for DSH: four-entry admission protocol with a host-independent domain kernel and a DSH adapter",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "type": "module",
   "packageManager": "pnpm@11.7.0",
   "engines": {
@@ -54,6 +54,9 @@
   ],
   "dependencies": {
     "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "yaml": "2.9.1"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh": ">=0.2.2-rc.1",
