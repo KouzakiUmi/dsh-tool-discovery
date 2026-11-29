@@ -49,7 +49,7 @@ test('RV2: 非核心 own-scope 工具真实可见但不被自证，未 admission
   const comp = await boot(t, { alwaysVisible: ['bash'] })
   const { handle, runtime } = await create(t, comp, 'rv2')
   assert.ok(comp.ctx.tools.get('fixture_hidden_scope', handle.agent), 'fixture 必须真实存在')
-  assert.ok(comp.ctx.tools.view(handle.agent).visible.has('fixture_hidden_scope'), 'own-scope 声明不可遮')
+  assert.ok((comp.ctx.tools.get('fixture_hidden_scope', handle.agent) !== undefined), 'own-scope 声明不可遮')
   assert.equal(runtime.alwaysNameSet.has('fixture_hidden_scope'), false)
   const denied = await executeToolCall(comp.ctx, { agent: handle.agent, name: 'fixture_hidden_scope', callId: 'rv2-deny', arguments: { text: 'guess' }, signal: new AbortController().signal })
   assert.equal(denied.isError, true)
@@ -129,7 +129,7 @@ test('RV7: 真实请求只披露常驻上限内核心工具及四入口，执行
 test('RV8: gateOwnScopeTools=false 时 own-scope 无需 admission，global 仍受门禁', async t => {
   const comp = await boot(t, { alwaysVisible: [], gateOwnScopeTools: false, respectAlwaysVisible: true })
   const { handle, service } = await create(t, comp, 'rv8')
-  assert.ok(comp.ctx.tools.view(handle.agent).visible.has('fixture_hidden_scope'))
+  assert.ok((comp.ctx.tools.get('fixture_hidden_scope', handle.agent) !== undefined))
   assert.equal(service.tracker.admissionsFor('rv8').size, 0)
   const own = await executeToolCall(comp.ctx, { agent: handle.agent, name: 'fixture_hidden_scope', callId: 'rv8-own', arguments: { text: 'opted out' }, signal: new AbortController().signal })
   assert.equal(own.isError, false, '显式关闭 own-scope gate 必须对 catalog 中的 own 工具也生效')

@@ -10,7 +10,7 @@
 
 - 首轮携带四个固定入口、有界类别导航，以及初始集合的完整 schema——初始集合不是"只有四个入口"。
 - **准入（admission）是披露与执行的唯一共同事实源**：`tool_load` 成功后该名从**下一请求**起出现在声明里，并可执行；`tool_unload` 使其从下一请求起消失且不可执行。同一次 toolSet 已定型，load 当步不可调；own-scope 虽已披露，也由绑定 toolSet 的准入快照拒绝同响应新 load 的调用。
-- PTC 与 native 统一：掩码作用于 `view().visible`，`definitions()` 与 `run_code` 内的 SDK 投影遵守同一套掩码；无独立 PTC 路径。
+- Native 与 PTC 共用工具贡献层的掩码。0.2.2 通过 `view()` 读取可见定义，0.2.3-alpha.3 从注册表读取；Native 将获准的贡献作为直接工具，TypeScript PTC 将其作为 `run_code` SDK 绑定。Alpha 3 的准入快照使用宿主的 `toolStep`，旧宿主仍使用 `toolSet`。
 - 一个会话按 agent 建 runtime；runtime 在宿主 await 的 `agent/created` 内同步建立（含目录快照与初始掩码）。不承诺同会话多 agent 并发隔离，也不承诺无停顿热替换的原子派发绑定。
 - admission 在 `storageDomain` 服务可用时持久化（best-effort）：服务缺席、打不开或读写失败退化为纯内存，不阻断会话。resume 按 `schemaDigest` 与当前目录逐名对齐，不符的 durable 行丢弃、不落 selected。
 

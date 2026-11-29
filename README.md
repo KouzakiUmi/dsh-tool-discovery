@@ -95,7 +95,7 @@ npm 包、标签钉住、CLI 与 Core 版本的区别）见[安装与更新](#�
 ## 环境要求
 
 - DSH Core **`>=0.2.2-rc.1`**——由 `engines.dsh` 声明的安装准入范围。`dshReleases` 把
-  `0.2.2-rc.1` 标为 `compatible`、更旧版为 `incompatible`；0.2.2 更晚版本未逐一验收，契约变化
+  `0.2.2-rc.1` 和 `0.2.3-alpha.3` 标为 `compatible`，表中早于 `0.2.2-rc.1` 的版本标为 `incompatible`；0.2.2 更晚版本未逐一验收，契约变化
   时仍可能在运行时失败。逐版本矩阵与一次性 Profile 记录见
   [上架与兼容声明](plugin/docs/10-store-compatibility.md)。
 - 原生 **`@deepseek-ai/schemastery`** peer 是配置面与设置页的前提。缺少它时发现内核仍正常运行，

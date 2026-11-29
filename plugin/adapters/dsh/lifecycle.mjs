@@ -15,7 +15,7 @@
 //     session 级事实，agent 级掩码在 mask.mjs。
 import { createDiscoveryEngine, CORE_TOOL_NAMES, DomainError, PROTOCOL_VERSION } from '../../domain/index.mjs';
 import { resolveAlwaysVisible } from './config.mjs';
-import { viewWithoutRestriction } from './restriction-view.mjs';
+import { toolView, viewWithoutRestriction } from './restriction-view.mjs';
 
 /**
  * @param {{ctx:any, registry:any, config:any, clock:any, random:any, log?:Function,
@@ -94,7 +94,7 @@ export function createLifecycle(deps) {
   function catalogViewFor(agentScope) {
     const filters = mask.filtersFor(agentScope);
     if (filters.size === 0) {
-      return typeof deps.viewFor === 'function' ? deps.viewFor(agentScope) : ctx.tools.view(agentScope);
+      return typeof deps.viewFor === 'function' ? deps.viewFor(agentScope) : toolView(ctx.tools, agentScope);
     }
     return viewWithoutRestriction(ctx.tools, agentScope, filters);
   }
@@ -131,12 +131,12 @@ export function createLifecycle(deps) {
     // 本轮共享一遍 unrestricted view：preset 名单与核心自证探测读的是同一份
     // 可见面，分开构造就是两遍 chainLayers + restriction 扫描。失败保持原语义：
     // preset 分支不吞错（旧路径 getPresetTools 的错会外抛），核心探测吞错记日志。
-    const viewOnce = () => (typeof deps.viewFor === 'function' ? deps.viewFor(agentScope) : ctx.tools.view(agentScope));
+    const viewOnce = () => (typeof deps.viewFor === 'function' ? deps.viewFor(agentScope) : toolView(ctx.tools, agentScope));
     const preset = typeof deps.getPresetTools === 'function' ? deps.getPresetTools(agentScope, viewOnce) : [];
     const candidates = new Set([...configured, ...preset]);
 
     if (respect !== true
-      && enabled !== false && ctx?.tools && typeof ctx.tools.view === 'function' && agentScope !== undefined) {
+      && enabled !== false && ctx?.tools && agentScope !== undefined) {
       try {
         const view = viewOnce();
         const visible = view?.visible;

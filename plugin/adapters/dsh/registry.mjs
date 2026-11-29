@@ -26,6 +26,7 @@
 //   scope 目录代次（generationFor/bumpGeneration）保持原样推进 —— 旧 ref/cursor
 //   的失效由 domain 的 eligibilityGeneration 承担，不受本改动影响。
 import { ENTRY_TOOL_NAMES, digestOf, isPlainObject } from '../../domain/index.mjs';
+import { registeredTool, toolView } from './restriction-view.mjs';
 
 /** 宿主 schema 投影 → domain wire（有效 wire 字段：name/description/parameters）。 */
 export function wireOfSchema(schema) {
@@ -216,8 +217,8 @@ export function createRegistryAdapter(deps) {
   function bindingsFor(scope, viewOverride) {
     const scopeKey = scopeKeyOf(scope);
     const generation = generationFor(scopeKey);
-    const view = viewOverride ?? (typeof deps.viewFor === 'function' ? deps.viewFor(scope) : ctx.tools.view(scope));
-    const globalView = ctx.tools.view(undefined);
+    const view = viewOverride ?? (typeof deps.viewFor === 'function' ? deps.viewFor(scope) : toolView(ctx.tools, scope));
+    const globalView = toolView(ctx.tools, undefined);
     /** @type {any[]} */
     const bindings = [];
     /** @type {Map<string,string>} */
@@ -317,7 +318,7 @@ export function createRegistryAdapter(deps) {
     const candidates = [{ scope: undefined, where: 'global' }, ...scopes.map((s) => ({ scope: s, where: scopeKeyOf(s) }))];
     for (const name of entryNames) {
       for (const candidate of candidates) {
-        const definition = ctx.tools.get(name, candidate.scope);
+        const definition = registeredTool(ctx.tools, name, candidate.scope);
         if (definition !== undefined) conflicts.push({ name, where: candidate.where, definition });
       }
     }

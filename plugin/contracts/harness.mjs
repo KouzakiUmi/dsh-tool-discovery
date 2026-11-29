@@ -14,16 +14,13 @@ export const TMP_ROOT = path.resolve(HERE, '..', 'fixtures', 'tmp')
 
 /** 安装内公共服务 entry（裸包名由 Loader 在安装解析域内导入）。 */
 export function serviceEntries (persistenceRoot) {
-  // 0.2.2 起 `tools` 配置的 `mode` / `maxParallelSubCalls` 被 `z.never()` 收回：
-  // 执行模式改由「在该作用域挂载 native / PTC executor」决定，传旧键会直接装配失败。
-  // 因此新宿主（存在 executor 包）挂 executor entry，旧宿主保持原来的 mode 配置。
-  const executorEntries = hasDshModule('@deepseek-ai/dsh-tool-executor-native')
-    ? [{ id: 'tool-executor-native', name: '@deepseek-ai/dsh-tool-executor-native', config: {} }]
-    : []
+  // Alpha 3 registers a native root. Core 0.2.2 uses the native executor
+  // plugin. Older harnesses select native mode in the service config.
+  const nativeRoot = ['@deepseek-ai/dsh-tool-registry-native', '@deepseek-ai/dsh-tool-executor-native'].find(hasDshModule)
   return [
     { id: 'system-prompt', name: '@deepseek-ai/dsh-system-prompt', config: {} },
-    { id: 'tools', name: '@deepseek-ai/dsh-tools', config: executorEntries.length === 0 ? { mode: 'native' } : {} },
-    ...executorEntries,
+    { id: 'tools', name: '@deepseek-ai/dsh-tools', config: nativeRoot === undefined ? { mode: 'native' } : {} },
+    ...(nativeRoot === undefined ? [] : [{ id: 'native-tools', name: nativeRoot, config: {} }]),
     { id: 'sessions', name: '@deepseek-ai/dsh-session', config: {} },
     { id: 'session-projections', name: '@deepseek-ai/dsh-session-projection', config: {} },
     { id: 'session-persistence-jsonl', name: '@deepseek-ai/dsh-session-persistence-jsonl', config: { root: persistenceRoot } },

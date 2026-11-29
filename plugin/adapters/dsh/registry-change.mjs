@@ -35,8 +35,10 @@ export function createRegistryChangeTracker(tools, ignoredFilters = () => new Se
       const rows = [];
       for (const layer of [tools.layers.global, ...tools.layers.scoped.values()]) {
         for (const [name, registration] of layer.tools.entries()) {
-          rows.push(['tool', id(layer), name, id(registration), id(registration.definition), id(registration.when), digestOfDefinition(registration.definition)]);
+          const definition = typeof tools.registered === 'function' ? registration : registration.definition;
+          rows.push(['tool', id(layer), name, id(registration), id(definition), id(registration.when), digestOfDefinition(definition)]);
         }
+        for (const source of layer.includes?.values() ?? []) rows.push(['include', id(layer), id(source)]);
         for (const filter of layer.restrictions.values()) {
           if (!ignored.has(filter)) rows.push(['restriction', id(layer), id(filter), [...filter.allow ?? []].sort(), [...filter.deny ?? []].sort()]);
         }

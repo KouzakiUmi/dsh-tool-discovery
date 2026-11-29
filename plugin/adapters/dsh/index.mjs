@@ -24,7 +24,7 @@ import { createGuard } from './guard.mjs';
 import { createLifecycle } from './lifecycle.mjs';
 import { createMaskController } from './mask.mjs';
 import { createAdmissionStoreHandle, createAdmissionTracker } from './admission.mjs';
-import { assertRestrictionHost, viewWithoutRestriction } from './restriction-view.mjs';
+import { assertRestrictionHost, toolView, viewWithoutRestriction } from './restriction-view.mjs';
 import { createRegistryChangeTracker } from './registry-change.mjs';
 import { createRegistryAdapter } from './registry.mjs';
 import { buildConfig, INITIAL_TOOL_CHOICES, publishToolChoices, resolveAlwaysVisible, resolveDisabledPresets } from './config.mjs';
@@ -473,7 +473,7 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
     const tracker = createAdmissionTracker({ log });
     const unrestrictedViewFor = (scope) => {
       const filters = mask.filtersFor(scope);
-      return filters.size === 0 ? ctx.tools.view(scope) : viewWithoutRestriction(ctx.tools, scope, filters);
+      return filters.size === 0 ? toolView(ctx.tools, scope) : viewWithoutRestriction(ctx.tools, scope, filters);
     };
     const registry = createRegistryAdapter({
       ctx,
@@ -801,9 +801,8 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
       }
       own(ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
         lifecycle.assertActive();
-        if (context?.scope?.session && context.toolSet) {
-          lifecycle.captureStep(context.scope, context.toolSet);
-        }
+        const toolStep = context?.toolStep ?? context?.toolSet;
+        if (context?.scope?.session && toolStep) lifecycle.captureStep(context.scope, toolStep);
         return next();
       }));
       // pre-step 兜底 reconcile：admission 与 restrictable 集合的任何漂移
