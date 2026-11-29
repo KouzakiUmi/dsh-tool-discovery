@@ -16,7 +16,7 @@
 
 ---
 
-> 本文对应 manifest `0.7.0` 的工作树源码：本版起**只支持 DSH Core 0.2.2-rc.1+**，旧投影宿主路径（冻结 wire、缓存周期、可信记录、PTC 开关、描述精简）整体移除。现行参数、状态与边界集中在[当前实现契约](plugin/docs/00-current-contract.md)。
+> 本文对应 manifest `0.7.1` 的工作树源码：本版起**只支持 DSH Core 0.2.2-rc.1+**，旧投影宿主路径（冻结 wire、缓存周期、可信记录、PTC 开关、描述精简）整体移除。现行参数、状态与边界集中在[当前实现契约](plugin/docs/00-current-contract.md)。
 
 ## 功能预览
 
@@ -95,7 +95,7 @@ npm 包、标签钉住、CLI 与 Core 版本的区别）见[安装与更新](#�
 ## 环境要求
 
 - DSH Core **`>=0.2.2-rc.1`**——由 `engines.dsh` 声明的安装准入范围。`dshReleases` 把
-  `0.2.2-rc.1` 标为 `compatible`、更旧版为 `incompatible`；0.2.2 更晚版本未逐一验收，契约变化
+  `0.2.2-rc.1` 和 `0.2.3-alpha.3` 标为 `compatible`，表中早于 `0.2.2-rc.1` 的版本标为 `incompatible`；0.2.2 更晚版本未逐一验收，契约变化
   时仍可能在运行时失败。逐版本矩阵与一次性 Profile 记录见
   [上架与兼容声明](plugin/docs/10-store-compatibility.md)。
 - 原生 **`@deepseek-ai/schemastery`** peer 是配置面与设置页的前提。缺少它时发现内核仍正常运行，
@@ -336,7 +336,7 @@ DSH profile；但会在被 Git 忽略的 `plugin/fixtures/tmp/` 下创建临时�
 
 ## 获取源码
 
-本分支的源码版本为 **`0.7.0`**。npm 是否已发布及其 provenance 应以
+本分支的源码版本为 **`0.7.1`**。npm 是否已发布及其 provenance 应以
 [registry](https://www.npmjs.com/package/dsh-tool-discovery) 为准，GitHub 构建版存在本身不证明 npm 已发布。
 某次下载究竟带哪个版本，以 tarball 内清单为准，不假设 `main`、Release 名与本文始终一致。
 

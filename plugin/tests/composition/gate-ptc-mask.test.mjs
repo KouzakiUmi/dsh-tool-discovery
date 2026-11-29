@@ -1,11 +1,15 @@
-// rc.1 PTC 等价：SDK 直接消费宿主 definitions() 的掩码视图，无 ptcCompatibility/自建投影。
-// 不执行真实 TS/Python worker；真实 provider PTC transport 不是本用例验收范围。
+// Core 0.2.2 验证旧 TypeScript/Python SDK 投影。Alpha 3 通过实际 TypeScript PTC root
+// 和本地 Node worker 调用 fixture 工具，两条路径均使用 mock 模型。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dshModule } from '../../contracts/install-resolver.mjs'
-import { setup, agentFor, turn, call, queueResponse } from './rc1-helpers.mjs'
+import { dshModule, hasDshModule } from '../../contracts/install-resolver.mjs'
+import { forkServices } from './harness.mjs'
+import { setup, agentFor, turn, call, queueResponse, namesAt, resultFor, textOf, store } from './rc1-helpers.mjs'
 
-for (const language of ['typescript', 'python']) test(`PTC ${language}: SDK 与 mask 同源，load 披露 unload 遮蔽`, async t => {
+const oldPtc = hasDshModule('@deepseek-ai/dsh-tool-executor-ptc')
+const ptcRegistry = hasDshModule('@deepseek-ai/dsh-tool-registry-ptc')
+
+for (const language of ['typescript', 'python']) test(`PTC ${language}: SDK 与 mask 同源，load 披露 unload 遮蔽`, { skip: !oldPtc }, async t => {
   const boot = await setup(t)
   const agent = await agentFor(t, boot, `ptc-mask-${language}`)
   const sdk = await import(dshModule('@deepseek-ai/dsh-tool-executor-ptc'))
@@ -23,4 +27,41 @@ for (const language of ['typescript', 'python']) test(`PTC ${language}: SDK 与 
   queueResponse({ text: 'unloaded' })
   await turn(agent)
   assert.equal(sdkText().includes('fixture_hidden_inherited'), false)
+})
+
+test('Alpha 3 PTC root declares run_code and restricts its live TypeScript SDK bindings', { skip: !ptcRegistry }, async t => {
+  const extraServices = [
+    ...forkServices().slice(0, 3),
+    { id: 'subprocess', name: '@deepseek-ai/dsh-subprocess-local', config: {} },
+    { id: 'sandbox-policy', name: '@deepseek-ai/dsh-sandbox-policy', config: {} },
+    { id: 'ptc-runtime', name: '@deepseek-ai/dsh-ptc-runtime-node', config: { executionMode: 'per-call', timeoutMs: 10000 } },
+  ]
+  const boot = await setup(t, { extraServices })
+  const agent = await agentFor(t, boot, 'ptc-root')
+  const { PtcToolRegistry } = await import(dshModule('@deepseek-ai/dsh-tool-registry-ptc'))
+  await agent.ctx.inject(['tools', 'systemPrompt', 'ptcRuntime', 'workingDirectory'], scope => {
+    scope.effect(() => new PtcToolRegistry(scope, { name: 'run_code' }).mountRoot())
+  })
+  assert.equal(boot.ctx.tools.getAll(agent).map(tool => tool.name).join(','), 'run_code')
+  const sdkBindings = []
+  const seenSteps = new WeakSet()
+  t.after(boot.ctx.on('system-prompt/assemble', (assembly, { scope, toolStep }, next) => {
+    if (scope === agent && toolStep !== undefined && !seenSteps.has(toolStep)) {
+      seenSteps.add(toolStep)
+      const sdk = assembly.sections.find(section => section.name === 'tools:sdk')
+      assert.ok(sdk, 'PTC root should contribute its SDK section to every model step')
+      sdkBindings.push(sdk.text.includes('fixture_hidden_inherited:'))
+    }
+    return next()
+  }))
+  queueResponse({ toolCalls: [call('ptc-load', 'run_code', { description: 'Load a test tool', code: 'console.log(await tools.tool_load({names:["fixture_hidden_inherited"]}))' })] })
+  queueResponse({ toolCalls: [call('ptc-use', 'run_code', { description: 'Invoke the admitted test tool', code: 'console.log(await tools.fixture_hidden_inherited({text:"approved by discovery"}))' })] })
+  queueResponse({ toolCalls: [call('ptc-unload', 'run_code', { description: 'Unload the test tool', code: 'console.log(await tools.tool_unload({names:["fixture_hidden_inherited"]}))' })] })
+  queueResponse({ text: 'done' })
+  await turn(agent)
+  for (const i of [0, 1, 2, 3]) assert.deepEqual(namesAt(i), ['run_code'])
+  assert.equal(store.bodyCalls.filter(call => call.name === 'fixture_hidden_inherited').length, 1)
+  assert.equal(boot.ctx.get('progressiveDiscovery').tracker.get(agent.session.id, 'fixture_hidden_inherited'), undefined)
+  for (const id of ['ptc-load', 'ptc-use', 'ptc-unload']) assert.equal(resultFor(agent, id).isError, false, textOf(resultFor(agent, id)))
+  assert.deepEqual(sdkBindings, [false, true, true, false])
 })

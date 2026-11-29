@@ -15,6 +15,7 @@
 //   * 停用场景（绑定 preset 在 disabledPresets 里）：本插件不增加任何准入拒绝，
 //     只拦四个入口——它们已被掩码移出可见面，猜名调用同样不可派发。
 import { ENTRY_TOOL_NAMES, CORE_TOOL_NAMES } from '../../domain/index.mjs';
+import { registeredTool, restrictableToolNames, toolView } from './restriction-view.mjs';
 
 /**
  * @param {{ctx:any, lifecycle:any, tracker:any,
@@ -25,7 +26,7 @@ import { ENTRY_TOOL_NAMES, CORE_TOOL_NAMES } from '../../domain/index.mjs';
  *          locale?:string, log?:Function}} deps
  */
 export function createGuard(deps) {
-  const { ctx, lifecycle, tracker } = deps;
+  const { ctx, lifecycle, registry, tracker } = deps;
   const frameworkRetained = new Set([...(deps.frameworkRetained ?? [])]);
   const respectAlwaysVisible = typeof deps.respectAlwaysVisible === 'function'
     ? deps.respectAlwaysVisible
@@ -42,11 +43,9 @@ export function createGuard(deps) {
    * 定义是否仍与 admission 时一致：按 admission.toolId 直查当前目录。
    * 不用 byName——同名 shadow 时 admission 的 toolId 才是消歧键。
    */
-  function currentDigest(runtime, admission) {
+  function currentEntry(runtime, admission) {
     const entry = runtime.engine.getCatalog()?.entries?.get?.(admission.toolId);
-    if (entry === undefined || entry === null) return null;
-    if (entry.name !== admission.name) return null;
-    return entry.schemaDigest;
+    return entry?.name === admission.name ? entry : undefined;
   }
 
   /** 名字是否在受控目录里（不管 shadow 几重，只要在就有受控义务）。 */
@@ -84,7 +83,7 @@ export function createGuard(deps) {
       const registered = controlDefinitions.get(name);
       if (registered === undefined) return undefined; // 未登记（组合异常）→ 交给宿主
       try {
-        return ctx.tools.get(name, agent) === registered ? undefined : denyReasons.shadowedEntry(name);
+        return registeredTool(ctx.tools, name, agent) === registered ? undefined : denyReasons.shadowedEntry(name);
       } catch {
         return denyReasons.shadowedEntry(name);
       }
@@ -102,7 +101,7 @@ export function createGuard(deps) {
       // 可遮（global/父 scope）名字交给宿主可见性与掩码：未准入的名字不在可见面，
       // 猜名也解析不到定义。
       let restrictable = null;
-      try { restrictable = ctx.tools.view(agent)?.restrictableNames ?? null; } catch { restrictable = null; }
+      try { restrictable = restrictableToolNames(ctx.tools, agent) ?? null; } catch { restrictable = null; }
       if (restrictable?.has?.(name) === true) return undefined;
       log('guard:runtime-missing', { sessionId, name });
       return denyReasons.unavailable(name);
@@ -111,7 +110,7 @@ export function createGuard(deps) {
     if (respectAlwaysVisible() !== true
       && lifecycle.currentInitialToolsEnabled?.() !== false && coreNames.has(name)) {
       // 核心工具免披露放行（装载自证口径与 alwaysNames 计算一致）。
-      const view = ctx.tools.view(agent);
+      const view = toolView(ctx.tools, agent);
       if (view?.visible?.has(name) === true) return undefined;
     }
 
@@ -120,7 +119,7 @@ export function createGuard(deps) {
       if (runtime.gateOwnScope === false) {
         // gateOwnScopeTools=false：own-scope 注册完全不受管（即使名字碰巧在
         // catalog 里）；只有 host 可遮的 global/父 scope 名字仍须准入。
-        const restrictable = ctx.tools.view(agent)?.restrictableNames;
+        const restrictable = restrictableToolNames(ctx.tools, agent);
         if (restrictable?.has?.(name) !== true) return undefined;
         log('guard:not-admitted', { sessionId, name });
         return denyReasons.notAdmitted(name);
@@ -128,18 +127,21 @@ export function createGuard(deps) {
       if (!inCatalog(runtime, name)) {
         // 目录没有该名字：own-scope 私有注册或刚注册的第三方工具，
         // 我们不声称能管理看不见定义的工具 → 放行，由宿主语义兜底。
-        const restrictable = ctx.tools.view(agent)?.restrictableNames;
+        const restrictable = restrictableToolNames(ctx.tools, agent);
         if (restrictable?.has?.(name) === true) return denyReasons.notAdmitted(name);
         return undefined;
       }
       log('guard:not-admitted', { sessionId, name });
       return denyReasons.notAdmitted(name);
     }
-    if (lifecycle.admittedForStep?.(exec.toolSet, name, admission) === false) {
+    if (lifecycle.admittedForStep?.(exec.toolStep ?? exec.toolSet, name, admission) === false) {
       return `tool "${name}" was loaded during this request: wait for the next request`;
     }
-    const digest = currentDigest(runtime, admission);
-    if (digest === null || digest !== admission.schemaDigest) {
+    const entry = currentEntry(runtime, admission);
+    // The Alpha 3 pipeline supplies the exact definition selected for this call,
+    // including PTC bindings that are not direct entries of the root registry.
+    if (!entry || entry.schemaDigest !== admission.schemaDigest
+      || (typeof ctx.tools.registered === 'function' && !registry.matchesBinding(agent, entry, exec.definition))) {
       log('guard:definition-changed', { sessionId, name });
       return denyReasons.definitionChanged(name);
     }

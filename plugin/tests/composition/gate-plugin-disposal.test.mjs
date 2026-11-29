@@ -65,7 +65,7 @@ test('PD1: fiber dispose 恰好释放自有资源、lift mask/guard，重新挂�
   const service = comp.ctx.get('progressiveDiscovery')
   const runtime = service.lifecycle.runtimeFor(handle.agent.session, handle.agent)
   await list(comp, handle, 'pd-before')
-  assert.equal(comp.ctx.tools.view(handle.agent).visible.has(HIDDEN), false)
+  assert.equal((comp.ctx.tools.get(HIDDEN, handle.agent) !== undefined), false)
   const denied = await executeToolCall(comp.ctx, { agent: handle.agent, name: HIDDEN, callId: 'pd-before-guess', arguments: { text: 'no' }, signal: new AbortController().signal })
   assert.equal(denied.isError, true)
   const calls = observeDisposal(service, runtime)
@@ -75,7 +75,7 @@ test('PD1: fiber dispose 恰好释放自有资源、lift mask/guard，重新挂�
   assertReleased(comp, service, runtime, calls)
   await entry.fiber.dispose(); service.lifecycle.dispose()
   assert.deepEqual(calls, { session: 1, tracker: 1, mask: 1 }, '重复释放幂等')
-  assert.equal(comp.ctx.tools.view(handle.agent).visible.has(HIDDEN), true, '插件卸载 lift mask')
+  assert.equal((comp.ctx.tools.get(HIDDEN, handle.agent) !== undefined), true, '插件卸载 lift mask')
   const allowed = await executeToolCall(comp.ctx, { agent: handle.agent, name: HIDDEN, callId: 'pd-after-guess', arguments: { text: 'host default' }, signal: new AbortController().signal })
   assert.equal(allowed.isError, false, '插件 guard 随卸载解除')
   assert.equal(store.bodyCount('pd-after-guess'), 1)
@@ -87,7 +87,7 @@ test('PD1: fiber dispose 恰好释放自有资源、lift mask/guard，重新挂�
   assert.notEqual(fresh, service)
   await list(comp, handle, 'pd-remounted-list')
   assert.equal(fresh.sessions.size, 1)
-  assert.equal(comp.ctx.tools.view(handle.agent).visible.has(HIDDEN), false, '新 activation 独立安装掩码')
+  assert.equal((comp.ctx.tools.get(HIDDEN, handle.agent) !== undefined), false, '新 activation 独立安装掩码')
 })
 
 test('PD2: admission store open 延迟完成时卸载，晚 open 会 close 且不复活 runtime', async t => {

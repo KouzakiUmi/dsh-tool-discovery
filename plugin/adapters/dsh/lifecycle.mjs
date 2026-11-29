@@ -15,7 +15,7 @@
 //     session 级事实，agent 级掩码在 mask.mjs。
 import { createDiscoveryEngine, CORE_TOOL_NAMES, DomainError, PROTOCOL_VERSION } from '../../domain/index.mjs';
 import { resolveAlwaysVisible } from './config.mjs';
-import { viewWithoutRestriction } from './restriction-view.mjs';
+import { toolView, viewWithoutRestriction } from './restriction-view.mjs';
 
 /**
  * @param {{ctx:any, registry:any, config:any, clock:any, random:any, log?:Function,
@@ -94,7 +94,7 @@ export function createLifecycle(deps) {
   function catalogViewFor(agentScope) {
     const filters = mask.filtersFor(agentScope);
     if (filters.size === 0) {
-      return typeof deps.viewFor === 'function' ? deps.viewFor(agentScope) : ctx.tools.view(agentScope);
+      return typeof deps.viewFor === 'function' ? deps.viewFor(agentScope) : toolView(ctx.tools, agentScope);
     }
     return viewWithoutRestriction(ctx.tools, agentScope, filters);
   }
@@ -131,12 +131,12 @@ export function createLifecycle(deps) {
     // 本轮共享一遍 unrestricted view：preset 名单与核心自证探测读的是同一份
     // 可见面，分开构造就是两遍 chainLayers + restriction 扫描。失败保持原语义：
     // preset 分支不吞错（旧路径 getPresetTools 的错会外抛），核心探测吞错记日志。
-    const viewOnce = () => (typeof deps.viewFor === 'function' ? deps.viewFor(agentScope) : ctx.tools.view(agentScope));
+    const viewOnce = () => (typeof deps.viewFor === 'function' ? deps.viewFor(agentScope) : toolView(ctx.tools, agentScope));
     const preset = typeof deps.getPresetTools === 'function' ? deps.getPresetTools(agentScope, viewOnce) : [];
     const candidates = new Set([...configured, ...preset]);
 
     if (respect !== true
-      && enabled !== false && ctx?.tools && typeof ctx.tools.view === 'function' && agentScope !== undefined) {
+      && enabled !== false && ctx?.tools && agentScope !== undefined) {
       try {
         const view = viewOnce();
         const visible = view?.visible;
@@ -303,12 +303,13 @@ export function createLifecycle(deps) {
   }
 
   /** 单个会话的目录重算子过程（供 onRegistryChange 逐会话隔离调用）。 */
-  function refreshRuntime(runtime) {
-    registry.bumpGeneration(runtime.agentScope);
+  function refreshRuntime(runtime, onlyIfChanged = false) {
     const view = registry.bindingsFor(runtime.agentScope, catalogViewFor(runtime.agentScope));
     const diff = registry.diffAgainst(runtime.agentScope, view.bindings);
-    registry.remember(view.scopeKey, view.bindings);
+    if (onlyIfChanged && diff.added.length === 0 && diff.removed.length === 0 && diff.changed.length === 0) return;
+    registry.bumpGeneration(runtime.agentScope);
     const outcome = runtime.engine.refreshCatalog(view.bindings);
+    registry.remember(view.scopeKey, view.bindings);
     const names = [...outcome.invalidatedNames];
     for (const toolId of diff.removed) {
       names.push(...runtime.engine.invalidate(toolId, 'tool-removed'));
@@ -327,6 +328,16 @@ export function createLifecycle(deps) {
       added: diff.added.length,
       removed: diff.removed.length,
     });
+  }
+
+  // Alpha 3 includes can change their per-agent entries without emitting tools/change.
+  // Sample only this agent and keep catalog generations stable when bindings are unchanged.
+  function refreshIncludedTools(runtime) {
+    if (!runtime || typeof ctx.tools.registered !== 'function') return;
+    const { layers } = ctx.tools;
+    if ([layers.global, ...layers.chainLayers(runtime.agentScope)].some(layer => !layer.includes.isEmpty())) {
+      refreshRuntime(runtime, true);
+    }
   }
 
   /** tools/change：逐会话重算资格、同步作废 admission、重掩码。 */
@@ -417,6 +428,7 @@ export function createLifecycle(deps) {
     settleOperations() { return Promise.allSettled([...operations]); },
 
     onRegistryChange,
+    refreshIncludedTools,
     reconcileAllSessions,
     disposeSession,
 

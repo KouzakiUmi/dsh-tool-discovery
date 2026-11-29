@@ -26,6 +26,7 @@
 //   scope 目录代次（generationFor/bumpGeneration）保持原样推进 —— 旧 ref/cursor
 //   的失效由 domain 的 eligibilityGeneration 承担，不受本改动影响。
 import { ENTRY_TOOL_NAMES, digestOf, isPlainObject } from '../../domain/index.mjs';
+import { registeredTool, toolView } from './restriction-view.mjs';
 
 /** 宿主 schema 投影 → domain wire（有效 wire 字段：name/description/parameters）。 */
 export function wireOfSchema(schema) {
@@ -112,7 +113,7 @@ export function createRegistryAdapter(deps) {
 
   /** scopeKey → 目录代次（宿主侧单调计数；domain 另有资格代次）。 */
   const generations = new Map();
-  /** scopeKey → 上一次 bindings 的 toolId 集合（供变更 diff 取证）。 */
+  /** scopeKey → 上一次 bindings 的 toolId 与绑定代次（供变更 diff 取证）。 */
   const lastSeen = new Map();
   /**
    * 每个绑定自己的代次：`${scopeKey}\u0000${toolId}` → { gen, definition, digest }。
@@ -126,6 +127,8 @@ export function createRegistryAdapter(deps) {
   const reportedInvalidBindings = new Set();
 
   const bindingKey = (scopeKey, toolId) => `${scopeKey}\u0000${toolId}`;
+
+  const bindingGeneration = (scopeKey, gen) => `bg_${scopeKey}_${gen}`;
 
   function generationFor(scopeKey) {
     let g = generations.get(scopeKey);
@@ -167,7 +170,7 @@ export function createRegistryAdapter(deps) {
       || prev.digest !== digest;
     const gen = changed ? (prev?.gen ?? 0) + 1 : prev.gen;
     bindingState.set(key, { gen, definition, digest });
-    return `bg_${scopeKey}_${gen}`;
+    return bindingGeneration(scopeKey, gen);
   }
 
   /**
@@ -216,8 +219,8 @@ export function createRegistryAdapter(deps) {
   function bindingsFor(scope, viewOverride) {
     const scopeKey = scopeKeyOf(scope);
     const generation = generationFor(scopeKey);
-    const view = viewOverride ?? (typeof deps.viewFor === 'function' ? deps.viewFor(scope) : ctx.tools.view(scope));
-    const globalView = ctx.tools.view(undefined);
+    const view = viewOverride ?? (typeof deps.viewFor === 'function' ? deps.viewFor(scope) : toolView(ctx.tools, scope));
+    const globalView = toolView(ctx.tools, undefined);
     /** @type {any[]} */
     const bindings = [];
     /** @type {Map<string,string>} */
@@ -278,7 +281,7 @@ export function createRegistryAdapter(deps) {
 
   /** 记录本次快照，便于变更 diff 取证。 */
   function remember(scopeKey, bindings) {
-    lastSeen.set(scopeKey, new Set(bindings.map((b) => b.toolId)));
+    lastSeen.set(scopeKey, new Map(bindings.map((b) => [b.toolId, b.bindingGeneration])));
   }
 
   /**
@@ -299,15 +302,27 @@ export function createRegistryAdapter(deps) {
   function diffAgainst(scope, bindings) {
     const scopeKey = scopeKeyOf(scope);
     const previous = lastSeen.get(scopeKey);
-    const next = new Set(bindings.map((b) => b.toolId));
+    const next = new Map(bindings.map((b) => [b.toolId, b.bindingGeneration]));
     if (previous === undefined) {
-      return { added: [...next], removed: [], changed: [] };
+      return { added: [...next.keys()], removed: [], changed: [] };
     }
     const added = [];
     const removed = [];
-    for (const id of next) if (!previous.has(id)) added.push(id);
-    for (const id of previous) if (!next.has(id)) removed.push(id);
-    return { added, removed, changed: [] };
+    const changed = [];
+    for (const [id, generation] of next) {
+      if (!previous.has(id)) added.push(id);
+      else if (previous.get(id) !== generation) changed.push(id);
+    }
+    for (const id of previous.keys()) if (!next.has(id)) removed.push(id);
+    return { added, removed, changed };
+  }
+
+  function matchesBinding(scope, entry, definition) {
+    if (definition === undefined) return false;
+    const scopeKey = scopeKeyOf(scope);
+    const saved = bindingState.get(bindingKey(scopeKey, entry.toolId));
+    if (saved?.definition !== definition || bindingGeneration(scopeKey, saved.gen) !== entry.bindingGeneration) return false;
+    try { return saved.digest === digestOfDefinition(definition); } catch { return false; }
   }
 
   /** 登记入口名冲突：三个名字任一在 global 或当前 scope 可见面已存在即冲突。 */
@@ -317,7 +332,7 @@ export function createRegistryAdapter(deps) {
     const candidates = [{ scope: undefined, where: 'global' }, ...scopes.map((s) => ({ scope: s, where: scopeKeyOf(s) }))];
     for (const name of entryNames) {
       for (const candidate of candidates) {
-        const definition = ctx.tools.get(name, candidate.scope);
+        const definition = registeredTool(ctx.tools, name, candidate.scope);
         if (definition !== undefined) conflicts.push({ name, where: candidate.where, definition });
       }
     }
@@ -333,6 +348,7 @@ export function createRegistryAdapter(deps) {
     remember,
     bumpGeneration,
     diffAgainst,
+    matchesBinding,
     disposeScope,
     findEntryConflicts,
   };

@@ -20,6 +20,7 @@
 //     `deny` 四个入口——不能按 preset 注销应用级注册，所以"不生效"只能是
 //     "只把发现入口从可见面移除，其它一律不遮"，新注册的全局工具也不需要重算。
 import { ENTRY_TOOL_NAMES } from '../../domain/index.mjs';
+import { restrictableToolNames } from './restriction-view.mjs';
 
 export function createMaskController({ ctx, frameworkRetained = [], getAlwaysVisible, isPresetDisabled = () => false, log = () => {} }) {
   /**
@@ -47,7 +48,7 @@ export function createMaskController({ ctx, frameworkRetained = [], getAlwaysVis
    * @returns {{key:string, filter:{allow:string[]}|{deny:string[]}|null}}
    */
   function desired(agent, admittedNames) {
-    const restrictable = ctx.tools.view(agent).restrictableNames;
+    const restrictable = restrictableToolNames(ctx.tools, agent);
     if (isPresetDisabled(agent)) {
       const deny = ENTRY_TOOL_NAMES.filter((name) => restrictable.has(name));
       if (deny.length === 0) return { key: 'disabled:none', filter: null };

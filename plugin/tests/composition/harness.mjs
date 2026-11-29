@@ -4,7 +4,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  dshModule, installBaseUrl, fixtureFileUrl,
+  dshModule, hasDshModule, installBaseUrl, fixtureFileUrl,
 } from '../../contracts/install-resolver.mjs'
 import {
   serviceEntries, REQUIRED_SERVICES, makeTmpRoot, removeTmpRoot,
@@ -84,7 +84,7 @@ export function forkServices (defaultDirectory = process.cwd()) {
 }
 
 /**
- * 真实 fork 子会话的启动器 —— 0.2.1-alpha.2 的 activation 形状。
+ * 真实 fork 子会话的启动器 —— Alpha 3 将父会话和提示词移到 activation 顶层。
  *
  * `ctx.subagents.start(provider, request)` 在 0.2.1-alpha.2 已不存在；公开入口是
  * `startActivation({ provider, label, request, signal, delivery })`，返回
@@ -101,10 +101,11 @@ export function forkServices (defaultDirectory = process.cwd()) {
  * @returns {Promise<{id:string, result:Promise<unknown>, localAgent:any, dispose:()=>Promise<void>}>}
  */
 export async function startFork (ctx, parentAgent, promptText = 'Child task.', options = {}) {
+  const request = { parent: parentAgent, prompt: [{ type: 'text', text: promptText }] }
   const receipt = await ctx.subagents.startActivation({
     provider: 'fork',
     label: promptText,
-    request: { parent: parentAgent, prompt: [{ type: 'text', text: promptText }] },
+    ...(hasDshModule('@deepseek-ai/dsh-tool-registry-native') ? request : { request }),
     signal: options.signal ?? new AbortController().signal,
     delivery: 'parent'
   })

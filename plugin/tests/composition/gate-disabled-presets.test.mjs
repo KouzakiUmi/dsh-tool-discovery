@@ -160,7 +160,7 @@ test('DP5: 会话空白期切换 preset 后，停用状态在下一请求对齐'
   let handle;
   try {
     handle = await create(host, 'dp-switch-back', 'minimal');
-    assert.equal(host.ctx.tools.view(handle.agent).visible.has('tool_list'), false, 'minimal 绑定后入口不可见');
+    assert.equal((host.ctx.tools.get('tool_list', handle.agent) !== undefined), false, 'minimal 绑定后入口不可见');
 
     // 宿主只允许空白会话换 preset：此刻还没有任何请求，可直接切换。
     await host.ctx.agentPresets.select(handle.agent, 'standard-ish');
