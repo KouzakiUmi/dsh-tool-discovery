@@ -42,9 +42,18 @@
 
 ## 3. 离线跟版检查
 
+安装项目开发依赖后，可从已核验的解包发行版生成候选清单。扫描器使用项目的 YAML 解析器，
+将读取范围限定在该安装根，并跳过技能模板目录。请使用发行版的安装根，避开正在使用的 Profile。
+
 ```sh
-node scripts/check-core-tools.mjs --inventory /path/to/audited-core-tools.json
+node scripts/scan-core-tools.mjs --root <已核验的解包安装根> --out core-tools-candidates.json
+node scripts/check-core-tools.mjs --inventory audited-core-tools.json
 ```
+
+扫描器从 bundle patch 与 preset 声明查找工具定义、配置指定的工具名及其来源文件。
+它将条件注册、无法解析的声明与同名候选列为需要核验的项目；`--include-external` 将其他包的候选单独列入 `nonCore`。
+候选清单标为 `complete: false`。核对实际注册、处理遗漏和同名冲突后，另存为已核验清单并交给检查器。
+维护名单时逐项核对取证结果，扫描器自身只生成报告。`--out` 需要安装根之外的新文件路径。扫描命令退出 `0` 表示候选中没有基线漏项，`1` 表示有漏项，`2` 表示报告生成失败。
 
 检查器不要求 SDK，不执行宿主包、不访问真实 profile，不使用隐式安装路径。
 输入是**目标版本已核验的核心 composition 清单**，不是当前 profile 的全量工具列表。
@@ -82,6 +91,6 @@ node scripts/check-core-tools.mjs --inventory /path/to/audited-core-tools.json
 composition 没有的基线名只报告，不自动删除：某些名字仅存在于其它 scope、版本或 preset。
 
 **证据边界**：`complete=true` 是取证者的声明，检查器只验证清单结构与差集，不能证明声明真实，
-不能认证工具来源，也不能替代真实宿主组合测试。本阶段未实现自动宿主清单导出。
+不能认证工具来源，也不能替代真实宿主组合测试。扫描器生成的静态候选仍需在实际宿主中核验。
 CI 的 portable unit 自动测试检查器；有已核验清单的 composition 环境可显式运行上述命令。
 未提供清单时不能把 B1 视为“已完成目标宿主跟版核验”，也不接入一个无证据却恒绿的 CI 步骤。
