@@ -78,6 +78,59 @@ test('Alpha 3: an included registry is discoverable and remains subject to peer 
     assert.equal(boot.ctx.tools.get(included.name, restricted), undefined)
   })
 
+test('Alpha 3: per-Agent registry entries become discoverable as host availability changes',
+  { skip: !hasDshModule('@deepseek-ai/dsh-tool-registry-native') }, async t => {
+    const boot = await setup(t)
+    const { AgentToolRegistry } = await import(dshModule('@deepseek-ai/dsh-tools/pipeline'))
+    const { defineTool } = await import(dshModule('@deepseek-ai/dsh-tools'))
+    const source = new AgentToolRegistry()
+    const spec = {
+      name: 'fixture_dynamic', description: 'Tool supplied when the fixture is ready', parameters: {},
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+      execute: async () => 'fixture was available',
+    }
+    const tool = defineTool(spec)
+    let removeTool = source.register(tool)
+    t.after(() => removeTool())
+    t.after(boot.ctx.tools.include(source))
+    const agent = await agentFor(t, boot, 'available-when-ready')
+    const other = await agentFor(t, boot, 'never-ready')
+    const discovery = boot.ctx.get('progressiveDiscovery')
+    const catalog = target => discovery.sessions.get(target.session.id).engine.getCatalog()
+    assert.equal(catalog(agent).byName.has(tool.name), false)
+    source.set(agent, [tool.name])
+    queueResponse({ toolCalls: [call('load-dynamic', 'tool_load', { names: [tool.name] })] })
+    queueResponse({ toolCalls: [call('use-dynamic', tool.name)] })
+    queueResponse({ text: 'done' })
+    await turn(agent)
+    assert.equal(namesAt(0).includes(tool.name), false)
+    assert.equal(namesAt(1).includes(tool.name), true)
+    assert.equal(textOf(resultFor(agent, 'use-dynamic')), 'fixture was available')
+    assert.equal(catalog(other).byName.has(tool.name), false)
+    removeTool()
+    let calls = 0
+    removeTool = source.register(defineTool({ ...spec, execute: async () => {
+      calls++
+      return 'fixture version two'
+    } }))
+    const stale = await executeToolCall(boot.ctx, { agent, name: tool.name, callId: 'before-reload',
+      signal: new AbortController().signal })
+    assert.equal(stale.isError, true, 'new definition cannot use earlier admission')
+    assert.match(textOf(stale), /changed after admission/)
+    assert.equal(calls, 0)
+    queueResponse({ toolCalls: [call('reload-dynamic', 'tool_load', { names: [tool.name] })] })
+    queueResponse({ toolCalls: [call('use-new-dynamic', tool.name)] })
+    queueResponse({ text: 'reloaded' })
+    await turn(agent)
+    assert.equal(calls, 1)
+    assert.equal(textOf(resultFor(agent, 'use-new-dynamic')), 'fixture version two')
+    source.set(agent, [])
+    queueResponse({ text: 'availability ended' })
+    await turn(agent)
+    assert.equal(catalog(agent).byName.has(tool.name), false)
+    assert.equal(discovery.tracker.get(agent.session.id, tool.name), undefined)
+  })
+
 test('rc.1 mask: tool_unload 下一步撤销声明且执行拒绝，重新 load 恢复', async t => {
   const boot = await setup(t)
   const agent = await agentFor(t, boot, 'mask-unload')

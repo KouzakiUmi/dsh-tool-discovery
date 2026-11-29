@@ -29,7 +29,9 @@ what is verified, what is unverified, and what this version refuses to support â
 
 - Restore activation on DSH Core `0.2.3-alpha.3` by reading tool registrations and
   their restrictions through the new registry interfaces. Included tools follow
-  the same discovery and admission rules as direct registrations.
+  the same discovery and admission rules as direct registrations. Per-agent
+  availability updates refresh the catalog, and replaced definitions require
+  fresh admission even when the host sends no registry change event.
 - Use the Core model-step snapshot to keep a tool loaded during a response
   unavailable to other calls in that response. Native and TypeScript PTC
   roots were verified on Alpha 3, and the Core `0.2.2-rc.1` composition suite

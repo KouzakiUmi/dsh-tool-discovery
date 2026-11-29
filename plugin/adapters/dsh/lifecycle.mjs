@@ -303,12 +303,13 @@ export function createLifecycle(deps) {
   }
 
   /** 单个会话的目录重算子过程（供 onRegistryChange 逐会话隔离调用）。 */
-  function refreshRuntime(runtime) {
-    registry.bumpGeneration(runtime.agentScope);
+  function refreshRuntime(runtime, onlyIfChanged = false) {
     const view = registry.bindingsFor(runtime.agentScope, catalogViewFor(runtime.agentScope));
     const diff = registry.diffAgainst(runtime.agentScope, view.bindings);
-    registry.remember(view.scopeKey, view.bindings);
+    if (onlyIfChanged && diff.added.length === 0 && diff.removed.length === 0 && diff.changed.length === 0) return;
+    registry.bumpGeneration(runtime.agentScope);
     const outcome = runtime.engine.refreshCatalog(view.bindings);
+    registry.remember(view.scopeKey, view.bindings);
     const names = [...outcome.invalidatedNames];
     for (const toolId of diff.removed) {
       names.push(...runtime.engine.invalidate(toolId, 'tool-removed'));
@@ -327,6 +328,16 @@ export function createLifecycle(deps) {
       added: diff.added.length,
       removed: diff.removed.length,
     });
+  }
+
+  // Alpha 3 includes can change their per-agent entries without emitting tools/change.
+  // Sample only this agent and keep catalog generations stable when bindings are unchanged.
+  function refreshIncludedTools(runtime) {
+    if (!runtime || typeof ctx.tools.registered !== 'function') return;
+    const { layers } = ctx.tools;
+    if ([layers.global, ...layers.chainLayers(runtime.agentScope)].some(layer => !layer.includes.isEmpty())) {
+      refreshRuntime(runtime, true);
+    }
   }
 
   /** tools/change：逐会话重算资格、同步作废 admission、重掩码。 */
@@ -417,6 +428,7 @@ export function createLifecycle(deps) {
     settleOperations() { return Promise.allSettled([...operations]); },
 
     onRegistryChange,
+    refreshIncludedTools,
     reconcileAllSessions,
     disposeSession,
 

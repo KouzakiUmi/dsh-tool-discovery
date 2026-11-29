@@ -13,6 +13,7 @@ export function assertRestrictionHost(tools, log = () => {}) {
     restrict: tools?.restrict,
     ...(typeof tools?.registered === 'function' ? {
       'layers.global.candidates': tools?.layers?.global?.candidates,
+      'layers.global.includes.isEmpty': tools?.layers?.global?.includes?.isEmpty,
       names: tools?.names,
       read: tools?.read,
       visible: tools?.visible,

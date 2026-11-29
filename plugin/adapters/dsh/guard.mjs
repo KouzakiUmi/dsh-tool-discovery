@@ -26,7 +26,7 @@ import { registeredTool, restrictableToolNames, toolView } from './restriction-v
  *          locale?:string, log?:Function}} deps
  */
 export function createGuard(deps) {
-  const { ctx, lifecycle, tracker } = deps;
+  const { ctx, lifecycle, registry, tracker } = deps;
   const frameworkRetained = new Set([...(deps.frameworkRetained ?? [])]);
   const respectAlwaysVisible = typeof deps.respectAlwaysVisible === 'function'
     ? deps.respectAlwaysVisible
@@ -43,11 +43,9 @@ export function createGuard(deps) {
    * 定义是否仍与 admission 时一致：按 admission.toolId 直查当前目录。
    * 不用 byName——同名 shadow 时 admission 的 toolId 才是消歧键。
    */
-  function currentDigest(runtime, admission) {
+  function currentEntry(runtime, admission) {
     const entry = runtime.engine.getCatalog()?.entries?.get?.(admission.toolId);
-    if (entry === undefined || entry === null) return null;
-    if (entry.name !== admission.name) return null;
-    return entry.schemaDigest;
+    return entry?.name === admission.name ? entry : undefined;
   }
 
   /** 名字是否在受控目录里（不管 shadow 几重，只要在就有受控义务）。 */
@@ -139,8 +137,11 @@ export function createGuard(deps) {
     if (lifecycle.admittedForStep?.(exec.toolStep ?? exec.toolSet, name, admission) === false) {
       return `tool "${name}" was loaded during this request: wait for the next request`;
     }
-    const digest = currentDigest(runtime, admission);
-    if (digest === null || digest !== admission.schemaDigest) {
+    const entry = currentEntry(runtime, admission);
+    // The Alpha 3 pipeline supplies the exact definition selected for this call,
+    // including PTC bindings that are not direct entries of the root registry.
+    if (!entry || entry.schemaDigest !== admission.schemaDigest
+      || (typeof ctx.tools.registered === 'function' && !registry.matchesBinding(agent, entry, exec.definition))) {
       log('guard:definition-changed', { sessionId, name });
       return denyReasons.definitionChanged(name);
     }

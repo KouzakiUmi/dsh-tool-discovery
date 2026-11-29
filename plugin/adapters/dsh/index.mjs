@@ -730,6 +730,7 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
           throw new DomainError('INCOMPATIBLE_COMPOSITION', 'The host session context is missing.');
         }
         const runtime = lifecycle.runtimeFor(agent.session, agent);
+        lifecycle.refreshIncludedTools(runtime);
         lifecycle.syncAlwaysNames(runtime);
         return { engine: runtime.engine, scope: runtime.scope, runtime };
       };
@@ -770,6 +771,7 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
       own(createGuard({
         ctx,
         lifecycle,
+        registry,
         tracker,
         frameworkRetained: config.frameworkRetained,
         respectAlwaysVisible: getRespectAlwaysVisible,
@@ -802,7 +804,10 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
       own(ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
         lifecycle.assertActive();
         const toolStep = context?.toolStep ?? context?.toolSet;
-        if (context?.scope?.session && toolStep) lifecycle.captureStep(context.scope, toolStep);
+        if (context?.scope?.session && toolStep) {
+          lifecycle.refreshIncludedTools(lifecycle.sessions.get(context.scope.session.id));
+          lifecycle.captureStep(context.scope, toolStep);
+        }
         return next();
       }));
       // pre-step 兜底 reconcile：admission 与 restrictable 集合的任何漂移
