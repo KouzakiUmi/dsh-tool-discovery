@@ -23,6 +23,18 @@ Nothing in this file is a product-acceptance statement. For the authoritative pe
 what is verified, what is unverified, and what this version refuses to support — see
 [`plugin/docs/05-current-status.md`](plugin/docs/05-current-status.md).
 
+## [0.7.1] — 2026-11-29
+
+### Fixed
+
+- Restore activation on DSH Core `0.2.3-alpha.3` by reading tool registrations and
+  their restrictions through the new registry interfaces. Included tools follow
+  the same discovery and admission rules as direct registrations.
+- Use the Core model-step snapshot to keep a tool loaded during a response
+  unavailable to other calls in that response. Native and TypeScript PTC
+  roots were verified on Alpha 3, and the Core `0.2.2-rc.1` composition suite
+  was rerun against its executor interfaces.
+
 ## [0.7.0] — 2026-11-14
 
 ### Publishing note
