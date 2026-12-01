@@ -124,26 +124,36 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Show expected host
+      - name: Resolve DSH host
+        id: host
         run: |
-          set -euo pipefail
-          root="${DSH_INSTALL_ROOT:-C:/Program Files/DSH NEXT/resources/app}"
-          echo "DSH_INSTALL_ROOT=$root"
-          if [ ! -d "$root/node_modules/@deepseek-ai/dsh" ]; then
-            echo "::warning::no DSH Core at $root — composition suites cannot run here"
-          fi
+          set +e
+          node scripts/probe-host.mjs
+          rc=$?
+          set -e
+          case "$rc" in
+            0)
+              echo "available=true" >> "$GITHUB_OUTPUT"
+              echo "DSH host resolved by plugin/contracts/install-resolver.mjs"
+              ;;
+            3)
+              echo "available=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::skipped — no DSH Core available in this environment"
+              ;;
+            *)
+              # 解析器异常或显式锚点不完整必须让作业失败，不能被当成“没有宿主”跳过。
+              echo "::error::DSH host probe failed with exit $rc"
+              exit "$rc"
+              ;;
+          esac
 
       # The suite list is the glob in package.json (`test:composition`): a new gate-*.test.mjs file
       # joins this job without editing the workflow. The gate-trusted-epoch*.test.mjs files also need
       # the host-provided @deepseek-ai/dsh-storage-domain module, so they belong to this manual,
       # DSH-gated job and not to the portable-unit host-bound list.
       - name: Composition suites
-        run: |
-          set -euo pipefail
-          root="${DSH_INSTALL_ROOT:-C:/Program Files/DSH NEXT/resources/app}"
-          [ -d "$root/node_modules/@deepseek-ai/dsh" ] || {
-            echo "::notice::skipped — no DSH Core available in this environment"; exit 0; }
-          npm run test:composition
+        if: steps.host.outputs.available == 'true'
+        run: npm run test:composition
 
   quality:
     name: Quality tooling (needs private scoring data)

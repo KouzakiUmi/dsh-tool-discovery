@@ -60,6 +60,11 @@ test('SC6: extractToolNames 用声明 config.toolName 覆盖 zod default', () =>
   assert.deepEqual(extractToolNames(js, null).names.sort(), ['subagent']);
 });
 
+test('SC6b: extractToolNames 支持链式 zod 默认值（如 min(1).default）', () => {
+  const js = `toolName: z.string().min(1).default("subagent_oar"),\nconst definition = defineTool({\n  name: toolName,\n});`;
+  assert.deepEqual(extractToolNames(js, null).names, ['subagent_oar']);
+});
+
 test('SC7: extractToolNames 解析同文件大写常量名', () => {
   const js = `const EXIT_PLAN_MODE = "exit_plan_mode";\nctx.tools.register(defineTool({\n  name: EXIT_PLAN_MODE,\n}));`;
   const { names } = extractToolNames(js, null);

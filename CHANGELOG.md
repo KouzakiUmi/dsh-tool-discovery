@@ -23,6 +23,43 @@ Nothing in this file is a product-acceptance statement. For the authoritative pe
 what is verified, what is unverified, and what this version refuses to support — see
 [`plugin/docs/05-current-status.md`](plugin/docs/05-current-status.md).
 
+## [0.7.3] — 2026-12-02
+
+### Fixed
+
+- Refresh the core tool baseline against DSH Core `0.2.3-alpha.3`: 14 additions
+  or renames (including `document_*`, `timeline_*`, `user_terminal_*`,
+  `enter_worktree`, `exit_worktree`, `cordis_inspect`, `subagent_oar`) relative
+  to the audited rc.1 inventory. The repository's previous 37-name list was
+  stale, so the source diff is 42 additions and 3 removals; the baseline is now
+  76 names.
+- Keep the six names that exist only on `0.2.2-rc.1` (`cordis_inspect_list`,
+  `cordis_inspect_query`, `create_worktree`, `propose_action`, `spawn_teammate`,
+  `working_directory`) in the baseline. `0.2.2-rc.1` remains compatible, and each
+  host projects only the names it actually provides, so the union is safe.
+- Require a complete test anchor: `@deepseek-ai/dsh/package.json` plus
+  `@deepseek-ai/dsh-tools`, `dsh-system-prompt`, `dsh-agent` and `dsh-session`
+  must resolve inside the anchor. Resolution may no longer fall back to a
+  parent `node_modules`, which previously let a partial anchor borrow packages
+  from the repository root.
+- Teach the offline scanner to parse chained zod defaults such as
+  `z.string().min(1).default("subagent_oar")`; the previous regex only accepted
+  `z.string().default(...)`.
+- Resolve host test anchors from `DSH_INSTALL_ROOT`, then the highest-versioned
+  complete `.probe/install-root-*` directory, instead of assuming the removed
+  `resources/app` layout.
+- Distinguish an absent DSH host from a failed host probe in CI. A resolver
+  error or an explicitly configured incomplete `DSH_INSTALL_ROOT` now fails the
+  composition job instead of being reported as “no host” and skipped.
+
+### Documentation
+
+- Synchronize current status and version metadata with manifest `0.7.3`,
+  `dshReleases` Alpha 3 compatibility, the current test evidence and the
+  76-name union core baseline.
+- Record that the `0.2.2-rc.1` full-suite result is historical: its local anchor
+  no longer has `node_modules`, so this release re-ran only Alpha 3.
+
 ## [0.7.2] — 2026-11-29
 
 ### Added

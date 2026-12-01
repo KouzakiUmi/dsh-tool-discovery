@@ -11,8 +11,9 @@
 //   3. 插件按 name 解析成包路径（@deepseek-ai/* 视作 core，其余标记 nonCore）。
 //      在包的 lib/ 下找工具名：
 //        - `ctx.tools.register(defineTool({ name: 'x' ... }))` 字面名；
-//        - `name: toolName` + `toolName: z.string().default("x")` 配置驱动名
-//          （按每条声明的 config.toolName 覆盖默认值，如 subagent/subagent_fork）；
+//        - `name: toolName` + `toolName: z.string()...default("x")` 配置驱动名
+//          （按每条声明的 config.toolName 覆盖默认值，如 subagent/subagent_fork；
+//          兼容 z.string().min(1).default(...) 等链式校验）；
 //        - `name: <常量>` 尝试同文件常量解析；
 //        - `ctx.tools.register({...deployment, execute})` 等动态展开计入 warnings；
 //   4. 输出 schemaVersion=1 清单（check-core-tools.mjs 可直接消费），
@@ -141,7 +142,7 @@ export function extractDeclarations(text, patchRel, yaml) {
 const TOOL_NAME_RE = /ctx\.tools\.register\s*\(\s*(?:defineTool\s*\(\s*)?\{[^}]*?\bname:\s*["']([a-z][a-z0-9_]*)["']/gs;
 const DEFINE_TOOL_NAME_RE = /\bname:\s*["']([a-z][a-z0-9_]*)["']/;
 const TOOL_NAME_VAR_RE = /\bname:\s*toolName\b/;
-const ZOD_TOOL_NAME_RE = /toolName\s*:\s*z\.string\(\)\.default\(['"]([a-z][a-z0-9_]*)['"]\)/g;
+const ZOD_TOOL_NAME_RE = /toolName\s*:\s*z\.string\(\)[^,\n]*?\.default\(['"]([a-z][a-z0-9_]*)['"]\)/g;
 const CONST_NAME_RE = /\bname:\s*([A-Z_]+)\b/;
 const REGISTER_DYNAMIC_RE = /tools\.register\s*\(\s*\{[^}]*\.\.\./;
 

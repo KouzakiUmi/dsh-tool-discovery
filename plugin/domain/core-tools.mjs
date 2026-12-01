@@ -3,9 +3,20 @@
 // 为什么要显式列一份：工具注册表不携带来源信息，插件在运行时无法区分某个工具来自核心安装、
 // 还是来自 profile 里装的插件或 MCP server。因此核心自带的工具在这里逐一写名。
 //
-// 派生时点（2026-10-09，DSH NEXT @ 0.2.1-alpha.1）：对照上游
-// @deepseek-ai/dsh-web-app/presets/standard.patch.yml 与各核心包逐项扫描。动态注入的子代理
-// 工具（subagent、subagent_fork、list_agents）、workflow 与 exit_plan_mode 一并收录。
+// 派生时点（2026-12-02，DSH NEXT 2.0.25-next / DSH Core @ 0.2.3-alpha.3）：由
+// scripts/scan-core-tools.mjs 对安装根全部 34 个 patch 文件（presets/*.patch.yml + 各 bundle
+// cordis.patch.yml）做并集扫描生成候选，再逐项核验实际注册：
+//   * 相对 rc.1 基线新增/改名 14 项：document_convert/recalculate/render、timeline_*、
+//     user_terminal_*、enter_worktree/exit_worktree、cordis_inspect、以及配置驱动的
+//     subagent_oar（toolName: z.string().min(1).default("subagent_oar")）；
+//   * rc.1 的 cordis_inspect_list/cordis_inspect_query 在 Alpha 3 合并为 cordis_inspect；
+//     create_worktree/propose_action/spawn_teammate/working_directory 在 Alpha 3 已无服务端
+//     注册，但本包仍声明 0.2.2-rc.1 兼容，所以这 6 个名字继续留在并集基线里——名单是
+//     跨受支持宿主的并集，宿主只会投影自己实际提供的名字。
+//   * 动态注入的 subagent/subagent_fork/workflow/exit_plan_mode 经声明 config.toolName 与
+//     字面注册核验；apply_patch 对应 tool-fs applyPatch 开关；bash/pwsh 平台条件禁用按
+//     跨平台并集保留；未挂载的 dsh-tool-str-replace-editor 与默认 disabled 的
+//     session_send_message 不计入。
 //
 // 维护约定：Core 升版须核验并按差集更新此名单及派生依据；离线检查与动态贡献边界见
 // plugin/docs/12-core-tools-maintenance.md，不能仅更新 peer 范围。
@@ -21,29 +32,43 @@
 // plugin/docs/11-code-review-findings.md。
 export const CORE_TOOL_NAMES = Object.freeze([
   // shell
-  'bash', 'pwsh',
+  'bash', 'pwsh', 'terminal_close', 'terminal_list', 'terminal_open', 'terminal_read', 'terminal_send', 'terminal_signal',
+  'user_terminal_list', 'user_terminal_read',
   // files
-  'read', 'write', 'edit', 'str_replace_editor', 'read_image',
+  'apply_patch', 'edit', 'read', 'read_image', 'write',
+  // worktree
+  'enter_worktree', 'exit_worktree',
   // file search
   'glob', 'grep',
   // interaction
   'ask_user_question', 'present', 'skill',
   // planning / goals / plan mode
-  'todo_write', 'get_goal', 'create_goal', 'update_goal', 'exit_plan_mode',
+  'create_goal', 'exit_plan_mode', 'get_goal', 'todo_write', 'update_goal',
   // background jobs
-  'job_output', 'job_list', 'job_kill',
+  'job_kill', 'job_list', 'job_output',
   // scheduling
-  'schedule_create', 'schedule_list', 'schedule_delete', 'schedule_update',
+  'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view',
+  // documents / timeline
+  'document_convert', 'document_recalculate', 'document_render',
+  'timeline_pull', 'timeline_read', 'timeline_reply', 'timeline_tasks', 'timeline_tree',
   // web
-  'web_search', 'web_fetch',
+  'web_fetch', 'web_search',
   // subagents & delegation
-  'subagent', 'subagent_fork', 'list_agents', 'list_subagent_models', 'send_message', 'interrupt_agent',
+  'interrupt_agent', 'list_agents', 'list_subagent_models', 'send_message', 'subagent', 'subagent_fork',
+  'subagent_oar', 'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update', 'wait_agent',
   // workflow
   'workflow',
   // diagnostics
-  'cordis_inspect_list', 'cordis_inspect_query',
+  'cordis_inspect', 'plugin_manager', 'plugin_market', 'session_event_read', 'session_event_search',
+  'session_event_trace', 'session_search', 'session_trace',
   // workspace
   'load_workspace_dependencies',
   // agent loop
   'ralph',
+  // integrations
+  'list_mcp_resource_templates', 'list_mcp_resources', 'read_mcp_resource',
+  // rc.1 兼容保留：Alpha 3 已无这些注册，但 0.2.2-rc.1 仍是受支持宿主。
+  // 多出的名字在 Alpha 3 / 其它宿主上不会被投影，因此并集是安全的。
+  'cordis_inspect_list', 'cordis_inspect_query', 'create_worktree',
+  'propose_action', 'spawn_teammate', 'working_directory',
 ])

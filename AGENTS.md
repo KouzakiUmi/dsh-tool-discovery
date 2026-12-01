@@ -20,7 +20,7 @@
 
 ## 宿主版本兼容
 
-只支持 DSH Core `0.2.2-rc.1` 及以上（`engines.dsh >=0.2.2-rc.1`，`dshReleases` 中 rc.1 为 `compatible`，更旧版 `incompatible`）。不再有旧宿主分支：
+只支持 DSH Core `0.2.2-rc.1` 及以上（`engines.dsh >=0.2.2-rc.1`，`dshReleases` 中 rc.1 与 `0.2.3-alpha.3` 为 `compatible`，更旧版 `incompatible`）。不再有旧宿主分支：
 
 - 掩码用宿主公开的 `agent.ctx.tools.restrict({allow})`（停用场景改为 `{deny}`）；目录与 preset 判定用 `viewWithoutRestriction`（忽略本插件 filters）得到的可见面——被遮的工具必须能被发现，preset 名单也不能被自己的掩码吃掉。
 - `agent/created`（宿主 await）内同步建 runtime + 装初始掩码；`agent/pre-step` 兜底 reconcile；`tools/change` 用注册表指纹（忽略自有掩码）跳过自反馈环，重入的第三方注册经 microtask 对齐。
@@ -38,9 +38,9 @@
 关键验收包括：隐藏 global 工具未 load 不披露也不执行；own-scope 工具披露（遮不住）但未 admitted 时不执行（gateOwnScopeTools=true）；同响应 load 不追认执行；合法下一轮调用可用；tool_unload 后下步不在声明且不可执行；换版/撤权后不执行；admission 在 storageDomain 可用时 durable；own-only 恢复与跨会话隔离；插件卸载不复活旧 runtime；配置保存和中英文界面接线正确。
 
 - 单测：`npm test`；组合：`npm run test:composition`；一致性：`npm run check`；质量数据集：`npm run check:quality`。
-- 核心工具基线跟版：`node scripts/scan-core-tools.mjs --root <已核验的解包安装根> [--out <候选清单.json>]`，只报告静态候选与差异；按实际注册核验后再更新 `plugin/domain/core-tools.mjs`；契约见 `plugin/docs/12-core-tools-maintenance.md`。
+- 核心工具基线跟版：`node scripts/scan-core-tools.mjs --root <已核验的解包安装根> [--out <候选清单.json>]`，只报告静态候选与差异；按实际注册核验后再更新 `plugin/domain/core-tools.mjs`；契约见 `plugin/docs/12-core-tools-maintenance.md`。名单是受支持宿主的并集：升级时保留仍受支持旧宿主独有的名字，新宿主不会投影不存在的名字。
 - 组合测试使用真实公共 DSH 服务、mock provider 和测试自有临时存储，不操作用户 profile 或真实模型。
-- 宿主解析锚点由 `DSH_INSTALL_ROOT` 指定（rc.1 解包：`.probe/install-root-rc1`）；测试依赖必须来自已核实的安装。
+- 宿主解析锚点优先由 `DSH_INSTALL_ROOT` 指定；未指定时自动选择 `.probe/install-root-*` 中 Core 版本最高的完整解包锚点。当前 Alpha 3 私有锚点为 `.probe/install-root-alpha3`；测试依赖必须来自已核实的安装。
 - 类型、静态检查、单测、组合、GUI 和真实 provider 验证分别报告；测试通过不代表全版本兼容或安装生效。
 
 ## 维护边界

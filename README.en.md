@@ -16,7 +16,7 @@
 
 ---
 
-> This README describes the working tree with manifest `0.7.2`: from this version **only DSH Core 0.2.2-rc.1+ is supported** — the legacy projection path (frozen wire, cache epochs, trusted records, the PTC toggle, description compaction) is removed entirely. The [current contract](plugin/docs/00-current-contract.md) consolidates current parameters, state and boundaries.
+> This README describes the working tree with manifest `0.7.3`: from this version **only DSH Core 0.2.2-rc.1+ is supported** — the legacy projection path (frozen wire, cache epochs, trusted records, the PTC toggle, description compaction) is removed entirely. The [current contract](plugin/docs/00-current-contract.md) consolidates current parameters, state and boundaries.
 
 ## Feature preview
 
@@ -370,9 +370,9 @@ npm run check                     # package identity + docs consistency (needs o
 Most of the unit suite needs nothing but Node. Two files —
 `plugin/tests/unit/client.test.mjs` and `plugin/tests/unit/settings.test.mjs` — are
 host-bound: they import React and `@deepseek-ai/schemastery` at module top level out of an
-installed DSH, resolved through `plugin/contracts/install-resolver.mjs`. Run the suite where
-such an installation is present; if it is not at the default location, point
-`DSH_INSTALL_ROOT` at it.
+installed DSH, resolved through `plugin/contracts/install-resolver.mjs`. The resolver first
+honors `DSH_INSTALL_ROOT`; when unset, it picks the highest-versioned complete
+`.probe/install-root-*` unpacked anchor.
 
 CI's portable unit job therefore runs everything except exactly those two files, which it
 reports as skipped with the reason. That job is the portable subset, not a passing full `npm test`. The exact exclusion command is in the
@@ -401,7 +401,7 @@ stands.
 
 ## Get the source
 
-The source version on this branch is **`0.7.2`**. npm publication and provenance must be checked in
+The source version on this branch is **`0.7.3`**. npm publication and provenance must be checked in
 [the registry](https://www.npmjs.com/package/dsh-tool-discovery); a GitHub build release alone does
 not establish npm availability. Which version a download carries is decided by its tarball manifest,
 not by assuming that `main`, the release name and this document always agree.

@@ -1,6 +1,6 @@
 # 05 · 当前状态
 
-更新日期：**2026-11-14**（Asia/Hong_Kong）。对应源码 manifest `0.7.0`：宿主支持收敛为 **DSH Core `0.2.2-rc.1`+**，整套实现按准入设计重写（规格见 [14](<14-rc1-redesign.md>)），旧投影/epoch/journal/PTC/描述精简子系统整体移除。npm 发布状态以 registry 为准。
+更新日期：**2026-12-02**（Asia/Hong_Kong）。对应源码 manifest `0.7.3`：宿主支持为 **DSH Core `0.2.2-rc.1`+**，`dshReleases` 将 `0.2.2-rc.1` 与 `0.2.3-alpha.3` 标为 `compatible`；旧投影/epoch/journal/PTC/描述精简子系统整体移除。npm 发布状态以 registry 为准。
 现行行为见 [00 当前实现契约](<00-current-contract.md>)，验收判据见 [03](<03-implementation-and-acceptance.md>)。
 本文不登记未经重新核验的远端最新发布、STORE 收录或在线安装状态。
 
@@ -10,32 +10,38 @@
 旧文件中的“本轮”“当前宿主”“未发布”“待合并”仅在其取证时点成立，不自动滚动到今天。
 历史记录保留在 [04](<04-runtime-evidence.md>)、[06](<06-rewrite-changelog.md>)、[07](<07-lifecycle-recovery-coverage.md>)、[08](<08-trusted-epoch-baselines.md>)、[10](<10-store-compatibility.md>)、[11](<11-code-review-findings.md>) 与私有证据中。
 
-**版本坐标**：本源码 manifest 为 `0.7.0`、协议版本 `3`（仍是 3，协议未变）。npm 发布与 provenance 以 registry 为准；GitHub Release/tarball 不能替代 npm 发布证明。
+**版本坐标**：本源码 manifest 为 `0.7.3`、协议版本 `3`（仍是 3，协议未变）。npm 发布与 provenance 以 registry 为准；GitHub Release/tarball 不能替代 npm 发布证明。
 
 ### 0.1 版本与兼容
 
-- 包版本：`0.7.0`；协议版本：`3`（不再与 0.5.x 的 `2` 兼容，调用处须显式传 3 或依赖默认）。不要把包版本当 Core 版本。
+- 包版本：`0.7.3`；协议版本：`3`（不再与 0.5.x 的 `2` 兼容，调用处须显式传 3 或依赖默认）。不要把包版本当 Core 版本。
 - 安装准入由 `engines.dsh` = `>=0.2.2-rc.1` 声明（0.2.2-rc.1 的 app-boot 有它时只按它判定，不再逐个比对含 optional 在内的 dsh peer）；Core peer 范围同为 `>=0.2.2-rc.1`。`@deepseek-ai/dsh-llm` 与 `@deepseek-ai/dsh-tool-executor-ptc` peer 已随 0.6.0 移除。
-- `dshReleases`：`0.2.2-rc.1` 为 `compatible`，`0.2.1-alpha.1`/`0.2.1-alpha.2`/`0.2.0-rc.2` 为 `incompatible`；0.2.2 更晚版本未逐一验收。
-- `schemastery` peer 为 `>=3.18.5-alpha.1 <4`（0.2.2-rc.1 自带 `3.19.0`）。
-- 组合测试锚点为 `.probe/install-root-rc1`（从 DSH NEXT `2.0.22-next` 桌面壳 `app.asar` 解包；Core / dsh-tools / executor 均为 `0.2.2-rc.1`，Cordis `4.1.0`）。这不是逐版本兼容声明。
+- `dshReleases`：`0.2.2-rc.1` 与 `0.2.3-alpha.3` 为 `compatible`，`0.2.1-alpha.1`/`0.2.1-alpha.2`/`0.2.0-rc.2` 为 `incompatible`；更晚版本未逐一验收。
+- `schemastery` peer 为 `>=3.18.5-alpha.1 <4`（0.2.3-alpha.3 自带 `3.20.0-alpha.2`）。
+- 核心工具基线：`CORE_TOOL_NAMES` 共 76 项，是受支持宿主的并集——Alpha 3 的 70 项，加上 rc.1 仍注册、Alpha 3 已无注册的 6 项（`cordis_inspect_list`/`cordis_inspect_query`/`create_worktree`/`propose_action`/`spawn_teammate`/`working_directory`）。基线由 Alpha 3 安装根 34 个 patch 文件并集扫描生成候选，再逐项核验字面注册、配置驱动名（`subagent_oar`）与动态贡献；扫描 Alpha 3 时 `missingFromBaseline=[]`，`absentFromComposition` 恰为上述 6 项，按跨版本保留契约不删除。静态候选不等于实际注册，见 [12](<12-core-tools-maintenance.md>)。
+- 组合测试锚点为 `.probe/install-root-alpha3`（从 DSH NEXT `2.0.25-next` 桌面壳 `app.asar` 解包；Core / dsh-tools 均为 `0.2.3-alpha.3`，Cordis `4.1.0`，schemastery `3.20.0-alpha.2`）。测试解析锚点优先读 `DSH_INSTALL_ROOT`，否则自动选择 `.probe/install-root-*` 中 Core 版本最高且 `@deepseek-ai/dsh/package.json`、`dsh-tools`、`system-prompt`、`agent`、`session` 都在锚点内可解析的完整锚点；解析禁止回退到仓库根 `node_modules`。这是本机私有证据，不是逐版本兼容声明。
 
-### 0.3 本轮运行证据（2026-11-14，0.7.0 工作区）
+### 0.3 本轮运行证据（2026-12-02，0.7.3 工作区）
 
-Node **v24.13.0**（单测）与锚点捆绑 Node（组合）；`DSH_INSTALL_ROOT` 指向 `.probe/install-root-rc1`。未安装、未重启、未访问在线 GUI、未跑真实 provider。
+Node **v24.19.0**（单测与组合均在本机 Node 下运行）。未安装、未重启、未访问在线 GUI、未跑真实 provider。
 
 | 本次实际执行 | 结果 |
 |---|---|
-| `npm test`（单测，含 client/settings 宿主绑定用例） | 499 tests / **495 pass / 0 fail / 4 skip**（skip 为锚点缺 `react-reconciler` 的渲染用例） |
-| `npm run test:composition` | **92 pass / 0 fail / 0 skip**，含本轮新增 `gate-disabled-presets`（5）与 `gate-volatile-live-config`（7） |
-| `npm run check` | 通过（identity + 258 条相对链接） |
-| `npm run check:quality` | 1/21 未通过（H037/H044 类别期望误标），输出与改动前逐字相同，冻结标签未改 |
+| `npm test`（单测，含 client/settings 宿主绑定用例） | **521 tests / 517 pass / 0 fail / 4 skip**（skip 为锚点缺 `react-reconciler` 的渲染用例） |
+| `npm run test:composition` | **96 tests / 94 pass / 0 fail / 2 skip** |
+| `npm run check` | 通过（identity + 260 条相对链接） |
+| `npm run check:quality` | 20 PASS / 1 FAIL（已记录的 H037/H044 类别期望误标），冻结标签未改，不发布搜索评分 |
+| `node scripts/probe-host.mjs` | 退出 0；解析到 `.probe/install-root-alpha3`，宿主包完整 |
+| `node scripts/scan-core-tools.mjs --root .probe/install-root-alpha3` | 退出 0；Core `0.2.3-alpha.3`，34 个 patch 文件，70 个工具，漏项 0；`absentFromComposition` 6（rc.1 专属保留项） |
+
+扫描器需要项目开发依赖（`yaml`）；在本工作区直接运行前先执行 `npm install --legacy-peer-deps`，避免把 DSH peer 包装进仓库根目录并污染锚点解析。
 
 **覆盖缺口（必须与本轮结果一起读）：**
 
-- CI 的 `portable-unit` 显式排除 `client.test.mjs` 与 `settings.test.mjs`（需真实 DSH 安装），`composition` 与 `quality` 只在 `workflow_dispatch` 下运行且托管 runner 无 DSH Core 会跳过。因此**本轮最重的修复（volatile 撕裂、guard fail-open、畸形绑定隔离、设置页热改）不在 tag/push 发布链的自动覆盖内**，上表本地结果是它们的唯一证据。
-- 发布前要求的独立只读交叉核验**未完成**：两次子代理在完成前失败（未返回结论）。记录为未核验，不以实现者自验替代。
-- 未覆盖：真实 provider wire、token/TTFT 净收益、浏览器 GUI 实际操作、Profile 安装、0.2.2-rc.1 之外的版本。
+- CI 的 `portable-unit` 显式排除 `client.test.mjs` 与 `settings.test.mjs`（需真实 DSH 安装），`composition` 与 `quality` 只在 `workflow_dispatch` 下运行且托管 runner 无 DSH Core 会跳过。因此宿主绑定、真实 Loader 组合与设置页热改的本地结果不在 tag/push 发布链的自动覆盖内。
+- 组合作业的宿主探测把「明确没有宿主」（退出 3）与「解析器异常 / 显式锚点不完整」（其它非零）分开：后者会让 CI 失败，不再被当成无宿主静默跳过。
+- 发布前要求的独立只读交叉核验**未完成**：此前两次子代理在完成前失败（未返回结论）。记录为未核验，不以实现者自验替代。
+- 未覆盖：真实 provider wire、token/TTFT 净收益、浏览器 GUI 实际操作、Profile 安装，以及 `0.2.2-rc.1` / `0.2.3-alpha.3` 之外的版本。
 
 ### 0.2.5 历史优化验证（2026-11-07，0.6.0 工作区）
 
@@ -165,7 +171,7 @@ Node **v24.21.0**（DSH NEXT 运行时自带）。`DSH_INSTALL_ROOT` 指向从 D
 | 性能、真实 wire、自然语言搜索指标 | 本轮仅有掩码事件/引用计数；无 token、TTFT 或搜索评分 |
 | npm / GitHub Release / STORE / Profile | 相互独立，需核对各自实际状态；不从源码版本推断 |
 
-## 2. 已有回归保护的关键链路（0.7.0）
+## 2. 已有回归保护的关键链路（0.7.3）
 
 - 单元覆盖 domain/client 与 adapter 接缝；新增 [存储耐久性](<../tests/unit/admission-durability.test.mjs>)、[卸载原子性](<../tests/unit/unload-atomicity.test.mjs>) 与 [掩码回收](<../tests/unit/mask.test.mjs>)。
 - 组合使用真实 Loader + mock provider + 测试自有临时存储，含 settings、lifecycle、resume、isolation、PTC SDK、in-history 及 [rc.1 优化边界](<../tests/composition/gate-rc1-optimization.test.mjs>)。
@@ -175,7 +181,7 @@ Node **v24.21.0**（DSH NEXT 运行时自带）。`DSH_INSTALL_ROOT` 指向从 D
 
 1. **真实 provider wire、token、TTFT 与任务净收益**：没有可据此发布的 A/B/C 指标。历史域内微基准不代表端到端时延。
 2. **检索质量**：类别词不得独立命中的门禁已修；Recall@K、误命中率与模型正确选择率仍未完成。私有 validator 的历史结果为 20 PASS / 1 FAIL（H037/H044 类别期望误标），不是产品搜索评分。
-3. **当前目标宿主的完整重验**：0.2.2-rc.1 解包锚点上全量 unit 和 Loader/mock provider composition 已运行；rc.1 路径依赖私有 registry 结构，0.2.2 更晚版本须重新核验；真实模型/程序 worker、完整 prompt 组合压力与浏览器自然操作仍未覆盖，不能把公共安装测试当成在线桌面 Profile 已验收。
+3. **当前目标宿主的完整重验**：`0.2.3-alpha.3` 解包锚点上全量 unit 和 Loader/mock provider composition 已运行；Alpha 3 路径依赖私有 registry 结构，其他版本仍须重新核验。`0.2.2-rc.1` 的历史全量结果保留在旧记录中，但本机该锚点已无 `node_modules`，`0.7.3` 本轮**未复跑** rc.1；核心名单对 rc.1 采用并集保留，不等于已在 rc.1 上重新验收。真实模型/程序 worker、完整 prompt 组合压力与浏览器自然操作仍未覆盖，不能把公共安装测试当成在线桌面 Profile 已验收。
 4. **持久化与切换**：crash/fsync、无停顿热替换原子绑定、完整 HMR 压力仍不能从正常恢复或 admission 记录例外推。
 5. **旧子系统已移除，不是"待修复"**：epoch/journal/projection/trusted-epoch/PTC 开关/描述精简的既有缺口随 0.6.0 整体删除；对应断言不迁移为"仍待实现"。
 

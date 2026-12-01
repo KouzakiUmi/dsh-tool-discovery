@@ -1,6 +1,6 @@
 # 01 · 需求与架构
 
-更新日期：2026-11-14。依据 manifest `0.7.0`，支持 DSH Core `0.2.2-rc.1+`。精确行为以 [00 当前合同](<00-current-contract.md>) 为准，设计背景见 [14](<14-rc1-redesign.md>)，证据状态见 [05](<05-current-status.md>)。
+更新日期：2026-12-02。依据 manifest `0.7.3`，支持 DSH Core `0.2.2-rc.1+`。精确行为以 [00 当前合同](<00-current-contract.md>) 为准，设计背景见 [14](<14-rc1-redesign.md>)，证据状态见 [05](<05-current-status.md>)。
 
 ## 1. 真正要解决的问题
 

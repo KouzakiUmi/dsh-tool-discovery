@@ -16,7 +16,7 @@
 
 ---
 
-> 本文对应 manifest `0.7.2` 的工作树源码：本版起**只支持 DSH Core 0.2.2-rc.1+**，旧投影宿主路径（冻结 wire、缓存周期、可信记录、PTC 开关、描述精简）整体移除。现行参数、状态与边界集中在[当前实现契约](plugin/docs/00-current-contract.md)。
+> 本文对应 manifest `0.7.3` 的工作树源码：本版起**只支持 DSH Core 0.2.2-rc.1+**，旧投影宿主路径（冻结 wire、缓存周期、可信记录、PTC 开关、描述精简）整体移除。现行参数、状态与边界集中在[当前实现契约](plugin/docs/00-current-contract.md)。
 
 ## 功能预览
 
@@ -313,7 +313,7 @@ npm run check                     # 包身份 + 文档一致性检查（只需 N
 单测大部分只需要 Node。其中两个文件依赖宿主：`plugin/tests/unit/client.test.mjs` 与
 `plugin/tests/unit/settings.test.mjs` 在模块顶层就通过 `plugin/contracts/install-resolver.mjs`
 从已安装的 DSH 里取 React 与 `@deepseek-ai/schemastery`。要在装有该 DSH 的机器上跑完整套件；
-安装不在默认位置时用 `DSH_INSTALL_ROOT` 指向它。
+解析器优先读取 `DSH_INSTALL_ROOT`，未设置时自动选择 `.probe/install-root-*` 中 Core 版本最高的完整解包锚点。
 
 因此 CI 的便携单测作业只跑除这两个文件以外的全部用例，并明确把这两个文件按宿主依赖跳过
 并给出原因。该作业是便携子集，不等于完整 `npm test` 通过。精确排除命令见[开发指南](plugin/README.md#portable-unit-subset)。
@@ -336,7 +336,7 @@ DSH profile；但会在被 Git 忽略的 `plugin/fixtures/tmp/` 下创建临时�
 
 ## 获取源码
 
-本分支的源码版本为 **`0.7.2`**。npm 是否已发布及其 provenance 应以
+本分支的源码版本为 **`0.7.3`**。npm 是否已发布及其 provenance 应以
 [registry](https://www.npmjs.com/package/dsh-tool-discovery) 为准，GitHub 构建版存在本身不证明 npm 已发布。
 某次下载究竟带哪个版本，以 tarball 内清单为准，不假设 `main`、Release 名与本文始终一致。
 

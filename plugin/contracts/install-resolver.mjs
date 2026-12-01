@@ -3,32 +3,152 @@
 // 解析成显式模块 URL，再用动态 import 取用；不修改任何依赖树，也不把机器绝对路径
 // 写进未来产品代码。机器差异只出现在这里与 DSH_INSTALL_ROOT 环境变量覆盖中。
 import { createRequire } from 'node:module'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 
-// 本机消费安装（DSH NEXT 桌面壳）的解析锚点目录。可用环境变量覆盖。
-const DEFAULT_INSTALL_ROOT = 'C:/Program Files/DSH NEXT/resources/app'
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
-export function installRoot () {
-  return path.resolve(process.env.DSH_INSTALL_ROOT ?? DEFAULT_INSTALL_ROOT)
-}
+// 旧版 DSH NEXT 桌面壳把应用解包在 resources/app；新版只有 resources/app.asar。
+// 因此默认先找仓库私有 .probe/install-root-* 解包锚点，再回落到旧路径。
+const LEGACY_INSTALL_ROOT = 'C:/Program Files/DSH NEXT/resources/app'
 
-const anchorPath = path.join(installRoot(), 'package.json')
-const requireFromAnchor = createRequire(anchorPath)
+// 组合测试真正依赖的最小宿主包集合。只读到 Core 的 package.json 不代表锚点可用：
+// 解包中断或依赖树被清空时，目录可能只剩一个版本声明。
+//
+// `@deepseek-ai/dsh` 是纯 CLI 包（只有 bin，没有 main/exports 入口），直接解析包名会
+// 抛 ERR_PACKAGE_PATH_NOT_EXPORTED；因此这里解析它的 package.json 文件本身，再解析
+// 组合测试实际 import 的运行时包。
+export const HOST_MODULES = Object.freeze([
+  '@deepseek-ai/dsh/package.json',
+  '@deepseek-ai/dsh-tools',
+  '@deepseek-ai/dsh-system-prompt',
+  '@deepseek-ai/dsh-agent',
+  '@deepseek-ai/dsh-session',
+])
 
-/** 解析安装内公共包为显式 file URL（如 @deepseek-ai/dsh-tools）。 */
-export function dshModule (specifier) {
-  return pathToFileURL(requireFromAnchor.resolve(specifier)).href
-}
-
-/** 该安装内是否存在可解析的包（只做解析探测，不 import、不抛错）。 */
-export function hasDshModule (specifier) {
+function canResolveFrom(dir, specifier) {
   try {
-    requireFromAnchor.resolve(specifier)
+    resolveInsideAnchor(dir, specifier)
     return true
   } catch {
     return false
   }
+}
+
+/**
+ * 只在锚点内部解析。
+ *
+ * Node 的 createRequire 会沿父目录向上找 node_modules；仓库根一旦装过 DSH peer 包，
+ * 残缺锚点就会“借到”根目录的同名包，测试便会在错误的宿主上运行。这里把解析结果
+ * 限制在锚点目录内，越界即视为不可解析。
+ */
+function resolveInsideAnchor(dir, specifier) {
+  const root = path.resolve(dir)
+  const resolved = path.resolve(createRequire(path.join(root, 'package.json')).resolve(specifier))
+  if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+    const error = new Error(`${specifier} resolved outside install root: ${resolved}`)
+    error.code = 'MODULE_NOT_FOUND'
+    throw error
+  }
+  return resolved
+}
+
+/** 锚点是否具备组合测试所需的宿主包（只做解析探测，不 import、不执行宿主代码）。 */
+export function anchorHasModules(dir, modules = HOST_MODULES) {
+  return modules.every((specifier) => canResolveFrom(dir, specifier))
+}
+
+/** 报告某个锚点缺少哪些宿主包；空数组表示可用。 */
+export function probeHost(dir, modules = HOST_MODULES) {
+  return { root: path.resolve(dir), missing: modules.filter((specifier) => !canResolveFrom(dir, specifier)) }
+}
+
+/** 比较两个 Core 版本；只用于在本机多个私有锚点间选择较高版本。 */
+export function compareCoreVersions(a, b) {
+  const parse = (value) => {
+    const withoutBuild = String(value).split('+')[0]
+    const dash = withoutBuild.indexOf('-')
+    const core = dash === -1 ? withoutBuild : withoutBuild.slice(0, dash)
+    const prerelease = dash === -1 ? '' : withoutBuild.slice(dash + 1)
+    const numbers = core.split('.').map((part) => Number.parseInt(part, 10) || 0)
+    while (numbers.length < 3) numbers.push(0)
+    return { numbers, prerelease }
+  }
+  const left = parse(a)
+  const right = parse(b)
+  for (let i = 0; i < 3; i += 1) {
+    if (left.numbers[i] !== right.numbers[i]) return left.numbers[i] - right.numbers[i]
+  }
+  if (left.prerelease === right.prerelease) return 0
+  if (left.prerelease === '') return 1
+  if (right.prerelease === '') return -1
+  const leftParts = left.prerelease.split('.')
+  const rightParts = right.prerelease.split('.')
+  for (let i = 0; i < Math.max(leftParts.length, rightParts.length); i += 1) {
+    if (leftParts[i] === undefined) return -1
+    if (rightParts[i] === undefined) return 1
+    const leftNumeric = /^\d+$/.test(leftParts[i])
+    const rightNumeric = /^\d+$/.test(rightParts[i])
+    if (leftNumeric && rightNumeric) {
+      const difference = Number(leftParts[i]) - Number(rightParts[i])
+      if (difference !== 0) return difference
+    } else if (leftNumeric !== rightNumeric) {
+      return leftNumeric ? -1 : 1
+    } else {
+      const difference = leftParts[i].localeCompare(rightParts[i])
+      if (difference !== 0) return difference
+    }
+  }
+  return 0
+}
+
+/** 列出仓库 .probe 下带完整 Core 依赖的私有解包锚点，按 Core 版本降序。 */
+export function localInstallAnchors(repoRoot = REPO_ROOT) {
+  let entries
+  try {
+    entries = readdirSync(path.join(repoRoot, '.probe'), { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const anchors = []
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith('install-root-')) continue
+    const dir = path.join(repoRoot, '.probe', entry.name)
+    if (!anchorHasModules(dir)) continue
+    try {
+      const pkg = JSON.parse(readFileSync(
+        path.join(dir, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8'))
+      if (typeof pkg.version === 'string' && pkg.version.trim() !== '') {
+        anchors.push({ dir, version: pkg.version })
+      }
+    } catch {
+      // 不完整/已清空的旧锚点不参与选择。
+    }
+  }
+  return anchors.sort((left, right) => compareCoreVersions(right.version, left.version))
+}
+
+/** 环境变量优先；否则选择仓库内 Core 版本最高的私有锚点；最后回落旧安装路径。 */
+export function pickInstallRoot(envRoot = process.env.DSH_INSTALL_ROOT, repoRoot = REPO_ROOT) {
+  if (typeof envRoot === 'string' && envRoot.trim() !== '') return path.resolve(envRoot)
+  const [best] = localInstallAnchors(repoRoot)
+  if (best !== undefined) return best.dir
+  return path.resolve(LEGACY_INSTALL_ROOT)
+}
+
+export function installRoot() {
+  return pickInstallRoot()
+}
+
+/** 解析安装内公共包为显式 file URL（如 @deepseek-ai/dsh-tools）。 */
+export function dshModule (specifier) {
+  return pathToFileURL(resolveInsideAnchor(installRoot(), specifier)).href
+}
+
+/** 该安装内是否存在可解析的包（只做解析探测，不 import、不抛错）。 */
+export function hasDshModule (specifier) {
+  return canResolveFrom(installRoot(), specifier)
 }
 
 /**
@@ -55,7 +175,7 @@ export async function dshToolCapabilities () {
 export function dshPackageJson (specifier) {
   const modulePath = fileURLToPath(dshModule(specifier))
   const pkgRoot = path.dirname(path.dirname(modulePath))
-  return JSON.parse(requireFromAnchor('node:fs').readFileSync(path.join(pkgRoot, 'package.json'), 'utf8'))
+  return JSON.parse(readFileSync(path.join(pkgRoot, 'package.json'), 'utf8'))
 }
 
 /** Loader 解析基：安装锚点目录 URL（裸包名在此解析域内导入）。 */
