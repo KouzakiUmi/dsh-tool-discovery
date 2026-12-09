@@ -8,7 +8,7 @@
 //     **替换语义，不是并集**：字段默认值是 CORE_TOOL_NAMES；一旦显式给出
 //     （含显式 `[]`），该值就是完整的初始注入名单，把默认项删掉是真的删掉，
 //     之后仍可经普通 tool_load 再次加载（engine 的 protected 判据随之放开）。
-//     四个发现入口**不在这个字段里**，由 domain 的 ENTRY_TOOL_NAMES 单独保护，
+//     三个发现入口**不在这个字段里**，由 domain 的 ENTRY_TOOL_NAMES 单独保护，
 //     任何配置都改不动。
 //
 //  2. `initialToolChoices` —— 活目录元数据，挂在 `alwaysVisible` 的 `schema.meta`
@@ -26,7 +26,7 @@ import { ENTRY_TOOL_NAMES, DEFAULT_BUDGETS, DEPRECATED_BUDGET_KEYS, OPTIONAL_LIM
 /** meta key：设置面板读取的当前工具目录。 */
 export const INITIAL_TOOL_CHOICES = 'initialToolChoices';
 
-/** 面板上的四个固定入口（不可勾选、不可删除）。 */
+/** 面板上的三个固定入口（不可勾选、不可删除）。 */
 export const FIXED_ENTRY_NAMES = ENTRY_TOOL_NAMES;
 
 // The DSH catalog supplies no skill cards. Other adapters using ./domain may do so.
@@ -38,7 +38,7 @@ export const DEFAULT_ALWAYS_VISIBLE = CORE_TOOL_NAMES;
 
 /**
  * 默认"不生效"的 preset 名单：宿主官方极简模式（`@deepseek-ai/dsh-web-app/presets/minimal.patch.yml`
- * 的 `id: minimal`）。极简模式的设计前提是工具面极小，四入口会改写这个前提，所以默认让插件在
+ * 的 `id: minimal`）。极简模式的设计前提是工具面极小，发现入口会改写这个前提，所以默认让插件在
  * 这些 preset 上保持惰性。
  * @type {readonly string[]}
  */
@@ -102,7 +102,7 @@ export function buildConfig(Schema) {
   const alwaysVisible = Schema.array(Schema.string())
     .default([...DEFAULT_ALWAYS_VISIBLE])
     .volatile()
-    .description('Manual initial tool list. Replaces the DSH default list; current-preset retention is controlled separately. Changes reconcile on the next request. The four discovery entries stay available.');
+    .description('Manual initial tool list. Replaces the DSH default list; current-preset retention is controlled separately. Changes reconcile on the next request. The discovery entries stay available.');
   alwaysVisible.meta = { ...alwaysVisible.meta, settingConstraints: {
     budgetKeys: Object.keys(DEFAULT_BUDGETS).filter(isEditableBudget),
     optionalLimitKeys: OPTIONAL_LIMIT_KEYS.filter(isEditableBudget),
@@ -115,7 +115,7 @@ export function buildConfig(Schema) {
     initialToolsEnabled: Schema.boolean()
       .default(true)
       .volatile()
-      .description('Inject the configured initial tools. Changes reconcile on the next request; the four discovery entries stay available.'),
+      .description('Inject the configured initial tools. Changes reconcile on the next request; the discovery entries stay available.'),
     alwaysAllowPresetTools: Schema.boolean()
       .default(true)
       .volatile()
@@ -127,7 +127,7 @@ export function buildConfig(Schema) {
     disabledPresets: Schema.array(Schema.string())
       .default(['minimal'])
       .volatile()
-      .description('Preset ids where tool discovery stays inert: the four discovery entries are hidden, nothing else is masked, and no admission gate is applied, so native tools behave exactly as without this plugin. Default ["minimal"] (the built-in minimal preset). An explicit [] disables discovery nowhere. Unknown ids simply never match. Reconciles on the next request.'),
+      .description('Preset ids where discovery stays inert: only the discovery entries are hidden, and no admission gate is applied to other tools. Default ["minimal"]. An explicit [] enables discovery on every preset. Reconciles on the next request.'),
     frameworkRetained: Schema.array(Schema.string())
       .default([])
       .description('Trusted framework-mandated tool names the projection must keep. Not user-editable here.'),
@@ -157,7 +157,7 @@ export function buildConfig(Schema) {
     // 界面语言：'auto'（默认）跟随桌面界面语言，读不到就回落 en；其它值把语言钉死，
     // 不再去读宿主文件。取值经 domain 的 normalizeLocale 归一，未知语言名回落 en。
     // volatile：语言可以在运行中改（adapter 监听 loader/volatile-update，重做文案绑定
-    // 并重建四个入口 definition），不需要重挂载插件。
+    // 并重建入口 definition），不需要重挂载插件。
     locale: Schema.string()
       .default('auto')
       .volatile()

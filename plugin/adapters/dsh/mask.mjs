@@ -9,7 +9,7 @@
 //     "unknown global tool"，所以先过滤再排序——排序只是为了稳定 diff 键）。
 //   * 换版策略与旧 native-restriction 相同：先装新掩码再解除旧掩码，
 //     交集瞬间不会变宽。换版失败旧掩码仍在线（更严），state.error 记录现场。
-//   * reconcile 时机：agent/created（宿主 await 内同步装）、tool_load/unload
+//   * reconcile 时机：agent/created（宿主 await 内同步装）、tool_load
 //     之后、tools/change、agent/pre-step。load 当步立即更新掩码：工具在
 //     声明数组里从下一步出现，与宿主声明时间线一致，不需要 pending 两步提交。
 //   * PTC 与 native 统一：restrict 影响 view.visible，SDK 投影同源过滤；
@@ -17,7 +17,7 @@
 //   * 自反馈环：自己换掩码触发的 tools/change 由 mutating 计数识别，
 //     reconcile 调用方跳过全量重算（registry-change 指纹另有职责）。
 //   * 停用场景（绑定 preset 在 disabledPresets 里）：不用 allow 白名单，而是
-//     `deny` 四个入口——不能按 preset 注销应用级注册，所以"不生效"只能是
+//     `deny` 三个入口——不能按 preset 注销应用级注册，所以"不生效"只能是
 //     "只把发现入口从可见面移除，其它一律不遮"，新注册的全局工具也不需要重算。
 import { ENTRY_TOOL_NAMES } from '../../domain/index.mjs';
 import { restrictableToolNames } from './restriction-view.mjs';
@@ -37,7 +37,7 @@ export function createMaskController({ ctx, frameworkRetained = [], getAlwaysVis
 
   /**
    * 本 agent 的目标过滤器与缓存键：
-   *   * 停用场景 → `{ deny: [四个入口] }`：只把发现入口移出可见面，其余工具（含之后
+   *   * 停用场景 → `{ deny: [三个入口] }`：只把发现入口移出可见面，其余工具（含之后
    *     注册的全局工具）一律保持原样，不需要每次重建 allow 全集；入口不在可遮面
    *     （同名 scope 覆盖等边角）时连掩码都不装（`filter:null`）。
    *   * 正常场景 → `{ allow: 入口 + framework 保留 + 常驻（alwaysVisible）+ admitted }`，

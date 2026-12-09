@@ -9,7 +9,7 @@
 //   * selected: Map<toolId, {toolId,name,revision,schemaDigest,skillRevision,
 //     selectionSource,activatedAt}> —— load 成功后立即写入；seed（resume）
 //     也写入同一形状。
-//   * invalidated: Map<toolId, {reason,at,revision}> —— 只增不减的诊断记录；
+//   * invalidated: Map<toolId, {reason,at,revision}> —— 有容量上限的失效诊断记录；
 //     view:'state' 在字节超限时只裁这一段（list.mjs fitStateWithinBudget）。
 //   * mode 只保留 'ready'：会话创建即 ready，没有恢复/不兼容终态；
 //     保留字段是因为 list.mjs 的 projectState 与若干净载文案按 mode 投影。
@@ -36,14 +36,13 @@ export function cloneState(state) {
   };
 }
 
-// invalidated 诊断段的容量上限：它是只增不减的诊断段，长会话里反复撤权会让
-// `view:'state'` 的 payload 单调膨胀。上限内保留最新记录（Map 插入序即时间序，
+// invalidated 诊断段的容量上限。保留最新记录（Map 插入序即时间序，
 // 淘汰最旧条目），超出后 view:'state' 仍由 fitStateWithinBudget 按字节兜底裁剪。
 const INVALIDATED_CAP = 256;
 
 /**
  * 撤权 / 同名替换 / schema 变化：作废 selected，追加 invalidated 诊断。
- * 从未 selected 过且没有既有诊断记录的工具不写记录——`invalidated` 只增不减，
+ * 从未 selected 过且没有既有诊断记录的工具不写记录；
  * 无关撤权事件不能把它喂大；超出 INVALIDATED_CAP 时淘汰最旧条目。
  * @param {ReturnType<typeof createState>} state
  * @param {string} toolId
@@ -62,13 +61,4 @@ export function invalidateTool(state, toolId, reason, now) {
     next.invalidated.delete(next.invalidated.keys().next().value);
   }
   return next;
-}
-
-/**
- * 撤销一个 selected 条目（tool_unload）：不写 invalidated——卸载是主动行为，
- * 不是资格失效；重新 load 时按正常幂等/预算路径处理。
- * @returns {boolean} 是否真有条目被移除
- */
-export function removeSelection(state, toolId) {
-  return state.selected.delete(toolId);
 }

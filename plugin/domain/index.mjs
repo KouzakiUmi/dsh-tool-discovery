@@ -25,10 +25,10 @@ export { createRefStore } from './candidate-refs.mjs';
 export { createCursorStore, paginateNames, paginateCategories, projectState } from './list.mjs';
 export { validateSkill, projectSkill, skillBytes, assertSkillBudget } from './skills.mjs';
 export {
-  validateListRequest, validateSearchRequest, validateLoadRequest, validateUnloadRequest,
+  validateListRequest, validateSearchRequest, validateLoadRequest,
   okEnvelope, errorEnvelope, toErrorEnvelope, LIST_VIEWS,
 } from './protocol.mjs';
 export {
-  createState, cloneState, invalidateTool, removeSelection,
+  createState, cloneState, invalidateTool,
 } from './state.mjs';
 export { createDiscoveryEngine } from './engine.mjs';

@@ -1,6 +1,6 @@
 {
   "name": "dsh-tool-discovery",
-  "description": "Progressive tool discovery for DSH: four-entry admission protocol with a host-independent domain kernel and a DSH adapter",
+  "description": "Progressive tool discovery for DSH: list, search and load tools through session-scoped admission",
   "version": "0.7.3",
   "type": "module",
   "packageManager": "pnpm@11.7.0",

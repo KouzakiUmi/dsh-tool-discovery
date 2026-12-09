@@ -3,10 +3,10 @@
 // 宿主无关:不 import Cordis / DSH / 第三方包。
 import { createText } from './locale.mjs';
 
-/** @type {3} */
-export const PROTOCOL_VERSION = 3;
+/** v4 removes model-initiated unloading. This is not the admission storage version. */
+export const PROTOCOL_VERSION = 4;
 
-export const ENTRY_TOOL_NAMES = Object.freeze(['tool_list', 'tool_search', 'tool_load', 'tool_unload']);
+export const ENTRY_TOOL_NAMES = Object.freeze(['tool_list', 'tool_search', 'tool_load']);
 export const LOAD_TOOL_NAME = 'tool_load';
 
 /** 02 §3 受控类别(顺序即导航默认顺序)。 */

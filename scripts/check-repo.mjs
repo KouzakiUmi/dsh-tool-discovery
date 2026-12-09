@@ -5,7 +5,7 @@
 //
 //   identity  package.json / cordis.patch.yml agree, no vendor scope,
 //             no reference to the former package name in tracked files
-//   docs      README pair covers all four entries, relative links in published docs resolve,
+//   docs      README pair covers the current entries, relative links in published docs resolve,
 //             published docs make no unmeasured "saving N%" claim
 //
 // Usage: node scripts/check-repo.mjs [identity] [docs]     (no argument = both)
@@ -54,9 +54,10 @@ function checkDocs (fail) {
   // README.md and README.en.md are a bilingual pair; divergence usually means a half-finished edit.
   for (const file of ['README.md', 'README.en.md']) {
     const text = read(file)
-    for (const entry of ['tool_list', 'tool_search', 'tool_load', 'tool_unload']) {
+    for (const entry of ['tool_list', 'tool_search', 'tool_load']) {
       if (!text.includes(entry)) fail(`${file} does not mention ${entry}`)
     }
+    if (/^\|\s*`tool_unload`\s*\|/m.test(text)) fail(`${file} still lists the removed fourth entry`)
   }
 
   const rootDocs = ['README.md', 'README.en.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md']
