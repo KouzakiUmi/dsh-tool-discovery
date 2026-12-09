@@ -1,12 +1,12 @@
 // 宿主解析锚点的选择逻辑：环境变量优先，其次仓库内最高 Core 版本的完整私有锚点。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync as write, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync as write, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path, { join } from 'node:path'
 import {
   HOST_MODULES, anchorHasModules, compareCoreVersions, localInstallAnchors,
-  pickInstallRoot, probeHost,
+  pickInstallRoot, probeHost, sessionServiceModules,
 } from '../../contracts/install-resolver.mjs'
 
 /** 在锚点内写一个可解析的最小包（package.json + main 文件）。 */
@@ -94,4 +94,33 @@ test('IR7: probeHost 报告缺失的宿主包，完整锚点返回空数组', t 
   assert.ok(missing.includes('@deepseek-ai/dsh-tools'))
   assert.equal(missing.includes('@deepseek-ai/dsh/package.json'), false)
   assert.deepEqual(probeHost(complete).missing, [])
+})
+
+test('IR8: 接受根目录别名，但拒绝父级模块和指向根外的包链接', t => {
+  const repo = mkdtempSync(join(tmpdir(), 'install-resolver-'))
+  t.after(() => rmSync(repo, { recursive: true, force: true }))
+  const root = join(repo, 'host'), alias = join(repo, 'alias'), sibling = join(repo, 'host-elsewhere')
+  writePackage(root, 'inside', '1.0.0')
+  writePackage(repo, 'parent-only', '1.0.0')
+  writePackage(sibling, 'linked-outside', '1.0.0')
+  symlinkSync(root, alias, 'junction')
+  symlinkSync(join(sibling, 'node_modules', 'linked-outside'), join(root, 'node_modules', 'linked-outside'), 'junction')
+  assert.deepEqual(probeHost(alias, ['inside', 'parent-only', 'linked-outside']).missing, ['parent-only', 'linked-outside'])
+})
+
+test('IR9: Alpha 4 需完整的两项会话服务；残缺安装不能顶替完整旧版', t => {
+  const repo = mkdtempSync(join(tmpdir(), 'install-resolver-'))
+  t.after(() => rmSync(repo, { recursive: true, force: true }))
+  const old = writeAnchor(repo, 'install-root-alpha3', '0.2.3-alpha.3')
+  const split = writeAnchor(repo, 'install-root-alpha4', '0.2.3-alpha.4')
+  const store = '@deepseek-ai/dsh-session-store', data = '@deepseek-ai/dsh-session-data-persisted'
+  assert.deepEqual(sessionServiceModules(old), { sessions: '@deepseek-ai/dsh-session' })
+  assert.deepEqual(sessionServiceModules(split), { sessions: store, sessionData: data })
+  assert.deepEqual(probeHost(split).missing, [store, data])
+  writePackage(split, store, '0.2.3-alpha.4')
+  assert.deepEqual(probeHost(split).missing, [data])
+  assert.equal(pickInstallRoot('', repo), old)
+  writePackage(split, data, '0.2.3-alpha.4')
+  assert.deepEqual(probeHost(split).missing, [])
+  assert.equal(pickInstallRoot('', repo), split)
 })

@@ -6,11 +6,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { dshModule, hasDshModule, installBaseUrl, fixtureFileUrl, installRoot } from './install-resolver.mjs'
+import { dshModule, hasDshModule, installBaseUrl, fixtureFileUrl, installRoot, sessionServiceModules } from './install-resolver.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const FIXTURES_DIR = path.resolve(HERE, '..', 'fixtures')
 export const TMP_ROOT = path.resolve(HERE, '..', 'fixtures', 'tmp')
+const sessionModules = sessionServiceModules()
 
 /** 安装内公共服务 entry（裸包名由 Loader 在安装解析域内导入）。 */
 export function serviceEntries (persistenceRoot) {
@@ -21,9 +22,10 @@ export function serviceEntries (persistenceRoot) {
     { id: 'system-prompt', name: '@deepseek-ai/dsh-system-prompt', config: {} },
     { id: 'tools', name: '@deepseek-ai/dsh-tools', config: nativeRoot === undefined ? { mode: 'native' } : {} },
     ...(nativeRoot === undefined ? [] : [{ id: 'native-tools', name: nativeRoot, config: {} }]),
-    { id: 'sessions', name: '@deepseek-ai/dsh-session', config: {} },
+    { id: 'sessions', name: sessionModules.sessions, config: {} },
     { id: 'session-projections', name: '@deepseek-ai/dsh-session-projection', config: {} },
     { id: 'session-persistence-jsonl', name: '@deepseek-ai/dsh-session-persistence-jsonl', config: { root: persistenceRoot } },
+    ...(sessionModules.sessionData ? [{ id: 'session-data-persisted', name: sessionModules.sessionData, config: {} }] : []),
     { id: 'session-query', name: '@deepseek-ai/dsh-session-query-sqlite', config: { path: ':memory:', openAt: 'never' } },
     { id: 'approval', name: '@deepseek-ai/dsh-user-approval', config: { policy: 'ask' } },
     { id: 'llm', name: '@deepseek-ai/dsh-llm', config: {} },
@@ -44,7 +46,7 @@ export function fixtureEntries () {
 
 // sessionQuery 仍装配供宿主 resume/历史取证使用，但不是发现插件的激活依赖。
 export const REQUIRED_SERVICES = [
-  'loader', 'systemPrompt', 'tools', 'sessions', 'sessionProjections',
+  'loader', 'systemPrompt', 'tools', ...Object.keys(sessionModules), 'sessionProjections',
   'sessionPersistence', 'approval', 'llm', 'agents', 'agentLoop'
 ]
 

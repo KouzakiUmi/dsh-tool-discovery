@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bootComposition, compositionSnapshot, removeTmpRoot, REQUIRED_SERVICES } from './harness.mjs'
-import { dshPackageJson } from './install-resolver.mjs'
+import { dshPackageJson, sessionServiceModules } from './install-resolver.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const REPORT = path.resolve(HERE, '..', 'reports', 'runtime-contract-smoke.json')
@@ -27,7 +27,7 @@ const result = {
 
 for (const spec of [
   '@deepseek-ai/cordis', '@deepseek-ai/cordis-plugin-loader', '@deepseek-ai/dsh-tools',
-  '@deepseek-ai/dsh-system-prompt', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-projection',
+  '@deepseek-ai/dsh-system-prompt', ...Object.values(sessionServiceModules()), '@deepseek-ai/dsh-session-projection',
   '@deepseek-ai/dsh-session-persistence-jsonl', '@deepseek-ai/dsh-session-query', '@deepseek-ai/dsh-user-approval',
   '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-agent-loop'
 ]) {

@@ -3,7 +3,7 @@
 // 解析成显式模块 URL，再用动态 import 取用；不修改任何依赖树，也不把机器绝对路径
 // 写进未来产品代码。机器差异只出现在这里与 DSH_INSTALL_ROOT 环境变量覆盖中。
 import { createRequire } from 'node:module'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 
@@ -44,9 +44,12 @@ function canResolveFrom(dir, specifier) {
  * 限制在锚点目录内，越界即视为不可解析。
  */
 function resolveInsideAnchor(dir, specifier) {
-  const root = path.resolve(dir)
-  const resolved = path.resolve(createRequire(path.join(root, 'package.json')).resolve(specifier))
-  if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+  // The install root (or its parent, e.g. /tmp) can itself be a symlink.
+  // Compare physical paths on both sides, including links inside node_modules.
+  const root = realpathSync(path.resolve(dir))
+  const resolved = realpathSync(createRequire(path.join(root, 'package.json')).resolve(specifier))
+  const relative = path.relative(root, resolved)
+  if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
     const error = new Error(`${specifier} resolved outside install root: ${resolved}`)
     error.code = 'MODULE_NOT_FOUND'
     throw error
@@ -54,13 +57,29 @@ function resolveInsideAnchor(dir, specifier) {
   return resolved
 }
 
+// Alpha 4 保留 dsh-session 的库入口，但它不再是可挂载插件。按锚点自身的 Core
+// 版本选择，不能把缺了拆包的 Alpha 4 残缺安装误判为尚未拆包的旧版。
+export function sessionServiceModules(dir = installRoot()) {
+  let version
+  try {
+    version = JSON.parse(readFileSync(resolveInsideAnchor(dir, '@deepseek-ai/dsh/package.json'), 'utf8')).version
+  } catch { /* 残缺锚点仍由 probeHost 报缺包 */ }
+  return typeof version === 'string' && compareCoreVersions(version, '0.2.3-alpha.4') >= 0
+    ? { sessions: '@deepseek-ai/dsh-session-store', sessionData: '@deepseek-ai/dsh-session-data-persisted' }
+    : { sessions: '@deepseek-ai/dsh-session' }
+}
+
+function requiredHostModules(dir) {
+  return [...new Set([...HOST_MODULES, ...Object.values(sessionServiceModules(dir))])]
+}
+
 /** 锚点是否具备组合测试所需的宿主包（只做解析探测，不 import、不执行宿主代码）。 */
-export function anchorHasModules(dir, modules = HOST_MODULES) {
+export function anchorHasModules(dir, modules = requiredHostModules(dir)) {
   return modules.every((specifier) => canResolveFrom(dir, specifier))
 }
 
 /** 报告某个锚点缺少哪些宿主包；空数组表示可用。 */
-export function probeHost(dir, modules = HOST_MODULES) {
+export function probeHost(dir, modules = requiredHostModules(dir)) {
   return { root: path.resolve(dir), missing: modules.filter((specifier) => !canResolveFrom(dir, specifier)) }
 }
 
