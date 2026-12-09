@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeEngine, loadTools, SCOPE_A, SCOPE_B, binding, sampleBindings } from './helpers.mjs';
-import { navigationFootprint } from '../../domain/list.mjs';
 import { DEFAULT_BUDGETS } from '../../domain/constants.mjs';
+import { resolveBudgets } from '../../domain/budgets.mjs';
 
 test('F10 **显式配置** schema 字节上限 → 单个超限工具明确失败,schema 未截断', async () => {
   const fat = binding({
@@ -71,12 +71,14 @@ test('**显式配置**活跃工具数量上限 12 时生效;默认不限制', as
   for (let i = 0; i < 12; i += 4) {
     const res = await loadTools(engine, SCOPE_A, { names: [`m_${i}`, `m_${i + 1}`, `m_${i + 2}`, `m_${i + 3}`] });
     assert.equal(res.response.ok, true, `第 ${i / 4} 批应成功`);
-    assert.equal(res.response.ok, true);
   }
   assert.equal(engine.getState(SCOPE_A).selected.size, 12);
   const over = await engine.handleLoad({ names: ['m_12'] }, SCOPE_A);
   assert.equal(over.response.error.code, 'BUDGET_EXCEEDED');
+  assert.equal(over.response.error.recovery, 'reduce_request_or_review_limits');
   assert.equal(engine.getState(SCOPE_A).selected.size, 12, '不得隐式 LRU 卸载');
+  assert.equal((await engine.handleUnload({ names: ['m_0'] }, SCOPE_A)).response.ok, true);
+  assert.equal((await loadTools(engine, SCOPE_A, { names: ['m_12'] })).response.ok, true);
 });
 
 test('活跃 schema 总字节上限', async () => {
@@ -160,13 +162,19 @@ test('搜索结果字节上限:减少候选数', async () => {
   assert.ok(r.data.truncated);
 });
 
-test('导航体积有界:类别卡片带 estimate 标注', async () => {
-  const { engine } = await makeEngine();
-  const r = engine.handleList({ view: 'categories' }, SCOPE_A);
-  const fp = navigationFootprint(r.data.categories);
-  assert.equal(fp.method, 'estimate');
-  assert.ok(fp.estimatedTokens > 0);
-  assert.ok(r.data.categories.length <= DEFAULT_BUDGETS.maxInitialCategories);
+test('分类导航实际按 maxInitialCategories 分页；历史首轮估值不裁掉分类', async () => {
+  const { engine } = await makeEngine({ engineConfig: { budgets: {
+    maxInitialCategories: 1, initialSchemaTargetTokens: 1, maxInitialBytes: 1,
+  } } });
+  const first = engine.handleList({}, SCOPE_A);
+  assert.equal(first.ok, true);
+  assert.equal(first.data.categories.length, 1);
+  assert.ok(Buffer.byteLength(JSON.stringify(first)) > 1);
+  assert.equal(typeof first.data.nextCursor, 'string');
+  const next = engine.handleList({ view: 'categories', cursor: first.data.nextCursor }, SCOPE_A);
+  assert.equal(next.ok, true);
+  assert.equal(next.data.categories.length, 1);
+  assert.notEqual(next.data.categories[0].id, first.data.categories[0].id);
 });
 
 test('**显式配置**上限时 B 会话独立预算:超限不影响 A', async () => {
@@ -174,7 +182,6 @@ test('**显式配置**上限时 B 会话独立预算:超限不影响 A', async (
   const { engine } = await makeEngine({ bindings: many, engineConfig: { budgets: { maxActiveTools: 12 } } });
   for (let i = 0; i < 12; i += 4) {
     const res = await loadTools(engine, SCOPE_B, { names: [`m_${i}`, `m_${i + 1}`, `m_${i + 2}`, `m_${i + 3}`] });
-    assert.equal(res.response.ok, true);
     assert.equal(res.response.ok, true);
   }
   const over = await engine.handleLoad({ names: ['m_12'] }, SCOPE_B);
@@ -187,6 +194,14 @@ test('未知预算项被拒绝(不静默接受拼写错误)', async () => {
   await assert.rejects(async () => {
     await makeEngine({ engineConfig: { budgets: { maxActiveTool: 5 } } });
   });
+});
+
+test('旧首轮估值仍可读；旁边的有效限额生效，陌生字段（包括原型名）仍被拒', () => {
+  const legacy = { initialSchemaTargetTokens: 1, maxInitialBytes: 1, maxActiveTools: 2 };
+  assert.deepEqual(resolveBudgets(legacy), { ...DEFAULT_BUDGETS, ...legacy });
+  for (const key of ['maxInitialByte', 'toString', '__proto__']) {
+    assert.throws(() => resolveBudgets({ ...legacy, [key]: 1 }), { code: 'INCOMPATIBLE_COMPOSITION' });
+  }
 });
 
 test('assertBytes 超限抛结构化 BUDGET_EXCEEDED，不得被参数遮蔽成 TypeError', async () => {

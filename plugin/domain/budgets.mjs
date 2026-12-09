@@ -21,7 +21,6 @@ const text = domainText;
 const t = (path) => text.t(path);
 
 
-const NUMERIC_KEYS = Object.keys(DEFAULT_BUDGETS);
 const OPTIONAL = new Set(OPTIONAL_LIMIT_KEYS);
 
 /**
@@ -34,12 +33,12 @@ const OPTIONAL = new Set(OPTIONAL_LIMIT_KEYS);
  * @returns {Readonly<import('./index.mjs').BudgetConfigDTO>}
  */
 export function resolveBudgets(partial) {
-  if (partial === undefined || partial === null) return Object.freeze({ ...DEFAULT_BUDGETS });
+  if (partial === undefined || partial === null) return DEFAULT_BUDGETS;
   if (!isPlainObject(partial)) throw new DomainError('INCOMPATIBLE_COMPOSITION', t(['detail', 'budgetNotObject']));
   /** @type {Record<string, number|null>} */
   const out = { ...DEFAULT_BUDGETS };
   for (const k of Object.keys(partial)) {
-    if (!NUMERIC_KEYS.includes(k)) throw new DomainError('INCOMPATIBLE_COMPOSITION', text.format(['detail', 'unknownBudgetKey'], { key: k }));
+    if (!Object.hasOwn(DEFAULT_BUDGETS, k)) throw new DomainError('INCOMPATIBLE_COMPOSITION', text.format(['detail', 'unknownBudgetKey'], { key: k }));
     const v = partial[k];
     // 可选限额：null 明确表示"关闭这项上限"
     if (OPTIONAL.has(k) && v === null) {
@@ -168,13 +167,13 @@ export function activeSchemaBytes(selections) {
  */
 export function assertActiveBudget(newSelections, alreadyActive, budgets) {
   const activeCount = alreadyActive.length + newSelections.length;
-  const totalBytes = activeSchemaBytes([...alreadyActive, ...newSelections]);
   if (budgets.maxActiveTools !== null && activeCount > budgets.maxActiveTools) {
     throw new DomainError('BUDGET_EXCEEDED', t(['detail', 'activeToolCount']), {
       activeCount,
       maxActiveTools: budgets.maxActiveTools,
     });
   }
+  const totalBytes = activeSchemaBytes(alreadyActive) + activeSchemaBytes(newSelections);
   if (budgets.maxActiveSchemaBytes !== null && totalBytes > budgets.maxActiveSchemaBytes) {
     throw new DomainError('BUDGET_EXCEEDED', t(['detail', 'activeSchemaBytes']), {
       totalBytes,

@@ -15,7 +15,7 @@ import {
 } from './helpers.mjs';
 import { createRefStore } from '../../domain/candidate-refs.mjs';
 import { createCursorStore } from '../../domain/list.mjs';
-import { canonicalJson, utf8Bytes } from '../../domain/index.mjs';
+import { canonicalJson, utf8Bytes, validateListRequest } from '../../domain/index.mjs';
 import { createState } from '../../domain/state.mjs';
 
 test('R01 tool_unload 只影响本会话：另一个会话的同名选择保持有效', async () => {
@@ -151,9 +151,8 @@ test('R10 优化点B: 重复 load 已激活且同版本的工具不重复回灌 
   assert.equal(res3.response.data.skills[0].toolId, 't_files_grep');
 });
 
-test('R11 状态纯函数与工具函数：createState ready、mintOpaqueId 格式、isListView 判据', async () => {
+test('R11 状态纯函数与工具函数：createState ready、mintOpaqueId 格式、真实 list 请求的 view 校验', async () => {
   const { mintOpaqueId } = await import('../../domain/util.mjs');
-  const { isListView } = await import('../../domain/list.mjs');
 
   const s1 = createState('test_sess');
   assert.equal(s1.mode, 'ready', '会话创建即 ready，没有 restoring/incompatible 终态');
@@ -164,13 +163,9 @@ test('R11 状态纯函数与工具函数：createState ready、mintOpaqueId 格�
   assert.ok(id.startsWith('test_'));
   assert.equal(id.length, 5 + 32);
 
-  assert.equal(isListView('available'), true);
-  assert.equal(isListView('loaded'), true);
-  assert.equal(isListView('categories'), true);
-  assert.equal(isListView('state'), true);
-  assert.equal(isListView('unknown'), false);
-  assert.equal(isListView(null), false);
-  assert.equal(isListView({}), false);
+  for (const view of ['available', 'loaded']) assert.equal(validateListRequest({ view, category: 'all' }).view, view);
+  for (const view of ['categories', 'state']) assert.equal(validateListRequest({ view }).view, view);
+  for (const view of ['unknown', null, {}]) assert.throws(() => validateListRequest({ view }), { code: 'INVALID_ARGS' });
 });
 
 test('R13 destroySession 回收本会话的 ref 与 cursor（不留残留，也不误杀别的会话）', async () => {

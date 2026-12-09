@@ -3,7 +3,7 @@
 // 宿主无关:不 import Cordis / DSH / 第三方包。
 import { createText } from './locale.mjs';
 
-/** @type {2} */
+/** @type {3} */
 export const PROTOCOL_VERSION = 3;
 
 export const ENTRY_TOOL_NAMES = Object.freeze(['tool_list', 'tool_search', 'tool_load', 'tool_unload']);
@@ -15,12 +15,16 @@ export const CONTROLLED_CATEGORIES = Object.freeze([
   'documents', 'data', 'agents', 'images', 'integrations', 'other',
 ]);
 
+// Compatibility-only data for existing ./domain consumers and saved configurations.
+// The current host adapter does not use these two estimates to limit model requests.
+const LEGACY_BUDGET_DEFAULTS = Object.freeze({ initialSchemaTargetTokens: 2048, maxInitialBytes: 8192 });
+export const DEPRECATED_BUDGET_KEYS = Object.freeze(Object.keys(LEGACY_BUDGET_DEFAULTS));
+
 /**
  * 预算默认值。
  *
  * **默认不粗暴限制**：所有「数量 / 批次 / 字节 / 查询长度」这类**硬上限**默认
- * 为 `null`（关闭），而不是某个拍脑袋的整数。限额可以作为配置保留，但默认关闭
- * 是更安全的默认值 —— 见本文件末尾「设置上限的代价」一节。
+ * 为 `null`（关闭）。默认输出策略、分页和资格校验不依赖启用硬限额。
  *
  * 编码约定（重要）：
  *   * `null` = 关闭。null 是 JSON 可表达的，不会静默变成别的语义。
@@ -28,7 +32,7 @@ export const CONTROLLED_CATEGORIES = Object.freeze([
  *   * **绝不用 `Infinity`**：它进不了协议 JSON，`JSON.stringify` 会把它写成 null，
  *     于是"关闭"与"配置缺失"在出站面上变得不可区分，而且错误详情里会出现无效值。
  *
- * 未被关闭的键分两类：
+ * 其余键的语义：
  *   * `defaultListLimit` / `defaultSearchLimit`：**默认输出策略**。它们决定"一页/
  *     一次搜索默认给多少"，本身就是有界的，且模型可以逐次翻页或显式要更大的 limit。
  *     关闭硬上限**不会**让输出变得无界。
@@ -39,9 +43,8 @@ export const CONTROLLED_CATEGORIES = Object.freeze([
  *     未使用（初始导航不预热任何 schema）。不得对外宣称为"实测保证的初始 2K"。
  */
 export const DEFAULT_BUDGETS = Object.freeze({
-  // 历史目标值（未接线）：仅供部署参考，不是任何实测保证。
-  initialSchemaTargetTokens: 2048,
-  maxInitialBytes: 8192,
+  // Retain the published domain DTO shape, not a list of user-editable settings.
+  ...LEGACY_BUDGET_DEFAULTS,
   // 受控分类的自然总数：自然遍历，不是门槛。
   maxInitialCategories: 12,
   // 默认输出策略：保持有界。
@@ -90,10 +93,8 @@ export function errorCodes (locale) {
     STALE_CANDIDATE: { message: text.t(['error', 'STALE_CANDIDATE']), retryable: true, recovery: 'select_again' },
     SELECTION_CHANGED: { message: text.t(['error', 'SELECTION_CHANGED']), retryable: true, recovery: 'select_again' },
     COMPACTION_REQUIRED: { message: text.t(['error', 'COMPACTION_REQUIRED']), retryable: false, recovery: 'wait_for_successful_compaction' },
-    // 模型不得自主 unload：超预算是**拒绝新增**，已披露集合不会被淘汰腾位。
-    // 恢复指引只能是"减少本次新增"或"等待用户/DSH 的一次成功压缩"，
-    // 绝不能引导模型自行压缩或伪造 compaction 事件。
-    BUDGET_EXCEEDED: { message: text.t(['error', 'BUDGET_EXCEEDED']), retryable: false, recovery: 'reduce_batch_or_wait_for_compaction' },
+    // Covers result sizes as well as load limits. Compaction does not revoke admission.
+    BUDGET_EXCEEDED: { message: text.t(['error', 'BUDGET_EXCEEDED']), retryable: false, recovery: 'reduce_request_or_review_limits' },
     STATE_NOT_READY: { message: text.t(['error', 'STATE_NOT_READY']), retryable: true, recovery: 'retry_when_ready' },
     TOOL_NOT_LOADED: { message: text.t(['error', 'TOOL_NOT_LOADED']), retryable: false, recovery: 'call_tool_load_first' },
     TOOL_NOT_ADVERTISED: { message: text.t(['error', 'TOOL_NOT_ADVERTISED']), retryable: true, recovery: 'wait_for_next_request' },

@@ -24,7 +24,7 @@ const SESSION = 'sess_di';
 // admission tracker：会话隔离、resume 读回、撤销与清理
 // ---------------------------------------------------------------------------
 
-test('AD1 admitted 行按会话隔离，revoke/prune/dropSession 语义明确', () => {
+test('AD1 admitted 行按会话隔离，撤销单个工具不污染其它选择或会话', () => {
   const tracker = createAdmissionTracker();
   const row = { name: 'glob', toolId: 't_glob', schemaDigest: 'sha256:glob', at: 1 };
   tracker.admit(SESSION, row);
@@ -41,7 +41,8 @@ test('AD1 admitted 行按会话隔离，revoke/prune/dropSession 语义明确', 
 
   tracker.admit(SESSION, row);
   tracker.admit(SESSION, { ...row, name: 'grep' });
-  assert.deepEqual(tracker.pruneWhere(SESSION, (r) => r.name === 'glob'), ['glob']);
+  assert.equal(tracker.revoke(SESSION, 'glob'), true);
+  assert.deepEqual([...tracker.admissionsFor(SESSION).keys()], ['grep']);
   tracker.dropSession(SESSION);
   assert.equal(tracker.admissionsFor(SESSION).size, 0);
   assert.equal(tracker.get('other', 'grep').name, 'grep', 'dropSession 不误杀其它会话');

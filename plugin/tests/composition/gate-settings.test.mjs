@@ -201,6 +201,21 @@ test('SG9: 显式有效预算生效，其余硬限额仍关闭', async t => {
   assert.equal(budgets.maxActiveTools, 3);
   for (const key of OPTIONAL_LIMIT_KEYS.filter(key => key !== 'maxActiveTools')) assert.equal(budgets[key], null);
 });
+test('SG11: 旧预算仍能启动，设置元数据只公布当前 DSH 能执行的预算', async t => {
+  const historical = { initialSchemaTargetTokens: 1, maxInitialBytes: 1, maxSkillBytesPerLoad: 20 };
+  const comp = await boot(t, { budgets: { ...historical, maxActiveTools: 2 } });
+  const { runtime } = await runtimeFor(t, comp, 'sg-legacy-budget');
+  const { settingConstraints: constraints } = entryOf(comp).fiber.runtime.Config.dict.alwaysVisible.meta;
+  assert.deepEqual(constraints.deprecatedBudgetKeys, ['initialSchemaTargetTokens', 'maxInitialBytes']);
+  assert.deepEqual(constraints.domainOnlyBudgetKeys, ['maxSkillBytesPerLoad']);
+  for (const key of Object.keys(historical)) {
+    assert.ok(!constraints.budgetKeys.includes(key));
+    assert.ok(!constraints.optionalLimitKeys.includes(key));
+  }
+  assert.ok(constraints.budgetKeys.includes('maxInitialCategories'));
+  assert.ok(constraints.optionalLimitKeys.includes('maxActiveTools'));
+  assert.equal(runtime.engine.getBudgets().maxActiveTools, 2);
+});
 test('SG10: 字符串 budgets 拒绝激活，不留下半激活服务', async t => {
   const comp = await boot(t, { budgets: '8' }, {}, true);
   assert.ok(entryOf(comp).fiber._error);

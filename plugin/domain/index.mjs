@@ -2,8 +2,7 @@
 // 阶段1 领域内核的唯一公开出口。
 // 宿主无关:不 import Cordis / DSH / 第三方包;仅依赖 node:crypto / node:util。
 //
-// 冻结的接口说明见 plugin/reports/domain-api.md。
-// 签名若需变更,必须先在该文件追加 delta 并通知主代理与独立 reviewer。
+// `./domain` 是对外的包入口。改动签名或错误回执时应更新当前实现契约与变更记录。
 
 export { PROTOCOL_VERSION, CONTROLLED_CATEGORIES, DEFAULT_BUDGETS, OPTIONAL_LIMIT_KEYS, ENTRY_TOOL_NAMES, ERROR_CODES, errorCodes, MATCH_REASONS, SIGNAL_WEIGHTS, SYNONYM_INDEX } from './constants.mjs';
 export { CORE_TOOL_NAMES } from './core-tools.mjs';

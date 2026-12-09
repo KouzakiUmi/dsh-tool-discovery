@@ -8,7 +8,7 @@
 //     **替换语义，不是并集**：字段默认值是 CORE_TOOL_NAMES；一旦显式给出
 //     （含显式 `[]`），该值就是完整的初始注入名单，把默认项删掉是真的删掉，
 //     之后仍可经普通 tool_load 再次加载（engine 的 protected 判据随之放开）。
-//     三个发现入口**不在这个字段里**，由 domain 的 ENTRY_TOOL_NAMES 单独保护，
+//     四个发现入口**不在这个字段里**，由 domain 的 ENTRY_TOOL_NAMES 单独保护，
 //     任何配置都改不动。
 //
 //  2. `initialToolChoices` —— 活目录元数据，挂在 `alwaysVisible` 的 `schema.meta`
@@ -21,16 +21,20 @@
 // Schema 由调用方注入（工厂 deps.Schema），生产默认按裸包名动态 import —— 与
 // defineTool 同一形状，因此工作区（无 node_modules）也不会因本模块而无法加载。
 import { CORE_TOOL_NAMES } from '../../domain/core-tools.mjs';
-import { ENTRY_TOOL_NAMES, DEFAULT_BUDGETS, OPTIONAL_LIMIT_KEYS, CONTROLLED_CATEGORIES } from '../../domain/constants.mjs';
+import { ENTRY_TOOL_NAMES, DEFAULT_BUDGETS, DEPRECATED_BUDGET_KEYS, OPTIONAL_LIMIT_KEYS, CONTROLLED_CATEGORIES } from '../../domain/constants.mjs';
 
 /** meta key：设置面板读取的当前工具目录。 */
 export const INITIAL_TOOL_CHOICES = 'initialToolChoices';
 
-/** 面板上的三个固定入口（不可勾选、不可删除）。 */
-export const FIXED_ENTRY_NAMES = Object.freeze([...ENTRY_TOOL_NAMES]);
+/** 面板上的四个固定入口（不可勾选、不可删除）。 */
+export const FIXED_ENTRY_NAMES = ENTRY_TOOL_NAMES;
+
+// The DSH catalog supplies no skill cards. Other adapters using ./domain may do so.
+const DOMAIN_ONLY_BUDGET_KEYS = Object.freeze(['maxSkillBytesPerLoad']);
+const isEditableBudget = (key) => !DEPRECATED_BUDGET_KEYS.includes(key) && !DOMAIN_ONLY_BUDGET_KEYS.includes(key);
 
 /** 默认初始注入名单：DSH 自带工具。 */
-export const DEFAULT_ALWAYS_VISIBLE = Object.freeze([...CORE_TOOL_NAMES]);
+export const DEFAULT_ALWAYS_VISIBLE = CORE_TOOL_NAMES;
 
 /**
  * 默认"不生效"的 preset 名单：宿主官方极简模式（`@deepseek-ai/dsh-web-app/presets/minimal.patch.yml`
@@ -100,7 +104,10 @@ export function buildConfig(Schema) {
     .volatile()
     .description('Manual initial tool list. Replaces the DSH default list; current-preset retention is controlled separately. Changes reconcile on the next request. The four discovery entries stay available.');
   alwaysVisible.meta = { ...alwaysVisible.meta, settingConstraints: {
-    budgetKeys: Object.keys(DEFAULT_BUDGETS), optionalLimitKeys: [...OPTIONAL_LIMIT_KEYS],
+    budgetKeys: Object.keys(DEFAULT_BUDGETS).filter(isEditableBudget),
+    optionalLimitKeys: OPTIONAL_LIMIT_KEYS.filter(isEditableBudget),
+    deprecatedBudgetKeys: [...DEPRECATED_BUDGET_KEYS],
+    domainOnlyBudgetKeys: [...DOMAIN_ONLY_BUDGET_KEYS],
     categoryKeys: [...CONTROLLED_CATEGORIES],
   } };
   return Schema.object({
@@ -116,7 +123,7 @@ export function buildConfig(Schema) {
     gateOwnScopeTools: Schema.boolean()
       .default(true)
       .volatile()
-      .description('On (default): tools registered into the agent\'s own scope must also pass tool_load before they can execute — own-scope registrations cannot be masked by design, so admission is their only gate. Off: own-scope tools outside the catalog execute freely.'),
+      .description('On (default): own-scope catalog tools require admission even when the host cannot mask their declarations. Applies when a session runtime is created; changing it does not reconfigure an existing runtime.'),
     disabledPresets: Schema.array(Schema.string())
       .default(['minimal'])
       .volatile()
@@ -130,14 +137,14 @@ export function buildConfig(Schema) {
       .description('Tolerate loading already-active baseline tools idempotently instead of throwing protectedNotLoadable. Resolves conflict deadlocks when models attempt to load system or preset tools. Changes apply to running sessions without a reload.'),
     // 「alwaysVisible 是下限还是精确集合」的开关。默认关闭 = 现状：当前 scope 真实提供的
     // DSH 核心工具会被自动并入常驻名单，并且不经 load 即可执行——这避免了 TOOL_NOT_LOADED
-    // 往返，也让上游新增的核心工具不必等本插件更新名单。打开后 alwaysVisible（与 preset
+    // 往返；新宿主的陌生名字仍须跟版核验。打开后 alwaysVisible（与 preset
     // 保留项）就是**精确集合**：没列出的核心工具必须像别的工具一样先 tool_load。
     // volatile：常驻名单与掩码在配置热改时立即重算（adapter 监听 loader/volatile-update），
     // 已有会话在下一个模型步骤就采用新值，不需要重挂载插件。
     respectAlwaysVisible: Schema.boolean()
       .default(false)
       .volatile()
-      .description('Make alwaysVisible an exact set, DSH core tools included. Off by default: core tools the current scope actually offers are auto-enrolled and admitted without a load (fewer round-trips, new upstream core tools keep working). Turn it on when your list should be the ceiling — a core tool you left out then has to be loaded like any other tool. Changes apply to running sessions without a reload.'),
+      .description('Make alwaysVisible an exact set, DSH core tools included. Off by default: known core tools the current scope actually offers are auto-enrolled without a load. Turn it on when your list should be the ceiling — a core tool you left out then has to be loaded like any other tool. Changes apply to running sessions without a reload.'),
     // budgets 默认 null = 完全不覆盖，走 domain 的冻结默认值（budgets.mjs 对
     // undefined/null 都回落 DEFAULT_BUDGETS）。必须显式允许 null：用户把
     // "关闭覆盖"写成 null 不该被 schema 拒掉。schemastery 没有 `Schema.null`，
@@ -166,22 +173,6 @@ export function buildConfig(Schema) {
 }
 
 /**
- * 单个 scope 真实可见的原生工具名（不含三个发现入口）；不是设置页的全局完整性证据。
- * 与 registry 同一事实源 `ctx.tools.view()`，只是不构造 CatalogBindingDTO。
- * @param {{view:{visible: Map<string,any>}}} view
- */
-export function nativeToolNamesOf(view) {
-  const fixed = new Set(FIXED_ENTRY_NAMES);
-  const names = [];
-  for (const name of view?.visible?.keys() ?? []) {
-    if (fixed.has(name)) continue;
-    names.push(name);
-  }
-  names.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  return names;
-}
-
-/**
  * 把活目录写进 `alwaysVisible` 节点的 meta。纯 JSON；就地改，不重建 schema 树。
  * 写完由调用方 `settings.invalidate()` 触发 describe 重发（dsh-settings:382）。
  * @param {any} config buildConfig 的产物
@@ -204,37 +195,4 @@ export function publishToolChoices(config, names, { complete = false, frameworkR
     // 真实值而不是空表。
     frameworkRetained: [...frameworkRetained] };
   return true;
-}
-
-/**
- * 设置面板的完整初始集合：固定三入口 + 目录里可选的工具。
- * 未登记或全局目录尚未完整确认的已选名字仍可删除；不把未列出等同于调用不可用。
- * @param {{choices?: readonly any[]}} meta `alwaysVisible` 节点的 meta
- * @param {readonly string[]} selected 用户配置里的 alwaysVisible
- */
-export function initialSelectionView(meta, selected) {
-  const fixed = FIXED_ENTRY_NAMES;
-  const available = new Set();
-  const byName = new Map();
-  for (const choice of meta?.choices ?? []) {
-    if (typeof choice?.name !== 'string') continue;
-    byName.set(choice.name, choice);
-    available.add(choice.name);
-  }
-  const selectedSet = new Set();
-  for (const name of selected ?? []) {
-    if (typeof name === 'string' && name.length > 0) selectedSet.add(name);
-  }
-  const rows = [];
-  for (const name of selectedSet) {
-    if (fixed.includes(name)) continue;
-    rows.push({ name, selected: true, available: available.has(name),
-      status: available.has(name) ? 'registered' : meta?.catalogComplete === true ? 'unregistered' : 'unknown' });
-  }
-  for (const name of available) {
-    if (selectedSet.has(name)) continue;
-    rows.push({ name, selected: false, available: true, status: 'registered' });
-  }
-  rows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return { fixed: [...fixed], rows };
 }

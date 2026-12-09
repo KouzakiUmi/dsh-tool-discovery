@@ -229,17 +229,6 @@ export function createAdmissionTracker({ log = () => {} } = {}) {
       flush(sessionId);
       return removed;
     },
-    pruneWhere(sessionId, predicate) {
-      if (disposed) return [];
-      const state = sessions.get(sessionId);
-      if (!state) return [];
-      const removed = [];
-      for (const [name, row] of state.rows) {
-        if (predicate(row)) { state.rows.delete(name); state.touched.add(name); removed.push(name); }
-      }
-      if (removed.length) { state.version++; flush(sessionId); }
-      return removed;
-    },
     dropSession(sessionId) {
       const state = sessions.get(sessionId);
       if (!state) return;
