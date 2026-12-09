@@ -1,12 +1,12 @@
 // rc.1 运行时装载自证：保留核心自证/显式常驻上限、执行与真实请求三观测面。
-// 旧 canonical 提交与 advertised 凭证无等价目标；改用 await handleLoad +
-// commitAdmissions，并用真实下一请求及执行正控制完成解锁闭环。
+// 通过真实 load、下一请求、执行以及宿主注销注册核对准入闭环。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bootAdapterComposition, executeToolCall, createNativeTestAgent } from './harness.mjs'
 import { dshModule } from '../../contracts/install-resolver.mjs'
 import { store, queueResponse } from '../../fixtures/mock-store.mjs'
-import { CORE_TOOL_NAMES, ENTRY_TOOL_NAMES } from '../../domain/index.mjs'
+import { CORE_TOOL_NAMES } from '../../domain/index.mjs'
+import { entries } from './rc1-helpers.mjs'
 
 async function boot(t, adapter = {}, names = []) {
   const comp = await bootAdapterComposition({ fixtures: ['mock-provider', 'inherited-tools', 'scope-tools'], adapter, adapterSchema: true })
@@ -68,26 +68,26 @@ test('RV3: runtime 后动态装载核心工具由 guard 自证放行', async t =
 })
 
 test('RV4: respectAlwaysVisible 收窄核心工具，普通 admission 路径能解除门禁', async t => {
-  const comp = await boot(t, { alwaysVisible: ['bash'], respectAlwaysVisible: true }, ['bash', 'subagent'])
+  const comp = await boot(t, { alwaysVisible: ['bash'], respectAlwaysVisible: true }, ['bash'])
+  const unregister = register(comp.ctx, 'subagent')
+  t.after(unregister)
   const { handle, service, runtime } = await create(t, comp, 'rv4')
   assert.ok(runtime.alwaysNameSet.has('bash'))
   assert.equal(runtime.alwaysNameSet.has('subagent'), false)
   assert.equal((await call(comp, handle, 'subagent', 'rv4-deny')).isError, true)
   assert.equal((await call(comp, handle, 'bash', 'rv4-allow')).isError, false)
-  const loaded = await runtime.engine.handleLoad({ names: ['subagent'] }, runtime.scope)
-  assert.equal(loaded.response.ok, true, JSON.stringify(loaded.response))
-  assert.deepEqual(loaded.admitted.map(row => row.name), ['subagent'])
-  assert.equal(runtime.engine.selectedOf('rv4').size, 1, 'handleLoad 已立即接纳，无回执折叠')
-  service.lifecycle.commitAdmissions(runtime, loaded.admitted)
+  const load = await executeToolCall(comp.ctx, { agent: handle.agent, name: 'tool_load', callId: 'rv4-load', arguments: { names: ['subagent'] }, signal: new AbortController().signal })
+  const loaded = JSON.parse(load.content.map(block => block.text ?? '').join(''))
+  assert.equal(loaded.ok, true)
+  assert.deepEqual(loaded.data.loaded, ['subagent'])
+  assert.equal(runtime.engine.selectedOf('rv4').size, 1, '公开入口立即接纳')
   assert.ok(service.tracker.get('rv4', 'subagent'))
   store.reset(); queueResponse({ text: 'admitted' })
   await turn(handle)
   assert.equal(store.requests.length, 1)
   assert.ok(store.requests[0].tools.some(tool => tool.name === 'subagent'))
   assert.equal((await call(comp, handle, 'subagent', 'rv4-after')).isError, false)
-  const unloaded = await runtime.engine.handleUnload({ names: ['subagent'] }, runtime.scope)
-  assert.equal(unloaded.response.ok, true)
-  service.lifecycle.revokeAdmissions(runtime, unloaded.revoked)
+  await unregister()
   assert.equal(service.tracker.get('rv4', 'subagent'), undefined)
   assert.equal((await call(comp, handle, 'subagent', 'rv4-revoked')).isError, true)
 })
@@ -109,7 +109,7 @@ test('RV6: 默认模式下同一核心 fixture 组自证常驻（RV5 正控制�
   assert.equal((await call(comp, handle, 'bash', 'rv6-allow')).isError, false)
 })
 
-test('RV7: 真实请求只披露常驻上限内核心工具及四入口，执行面一致', async t => {
+test('RV7: 真实请求只披露常驻上限内核心工具及三入口，执行面一致', async t => {
   store.reset()
   const comp = await boot(t, { alwaysVisible: ['bash'], respectAlwaysVisible: true }, ['bash', 'subagent'])
   const { handle } = await create(t, comp, 'rv7')
@@ -120,8 +120,7 @@ test('RV7: 真实请求只披露常驻上限内核心工具及四入口，执行
   assert.ok(names.includes('bash'))
   assert.equal(names.includes('subagent'), false)
   assert.equal(names.includes('fixture_hidden_inherited'), false)
-  for (const name of ENTRY_TOOL_NAMES) assert.ok(names.includes(name))
-  assert.equal(ENTRY_TOOL_NAMES.length, 4)
+  assert.deepEqual([...names].sort(), [...entries, 'bash', 'fixture_hidden_scope'].sort())
   assert.equal((await call(comp, handle, 'subagent', 'rv7-deny')).isError, true)
   assert.equal((await call(comp, handle, 'bash', 'rv7-allow')).isError, false)
 })

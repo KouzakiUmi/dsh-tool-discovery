@@ -1,7 +1,7 @@
 // 停用场景组合门禁：绑定 minimal 的会话必须回到"没有本插件"的原生工具面与准入。
 //
 // 覆盖：
-//   * 四入口在 minimal 会话的声明里消失，且猜名调用被 guard 拒绝；
+//   * 三入口在 minimal 会话的声明里消失，且猜名调用被 guard 拒绝；
 //   * 其它工具既不遮罩也不要求 admission（停用 = 不遮罩 + 不设门禁）；
 //   * 非停用 preset 仍是原来的发现流程（回归）；
 //   * `disabledPresets: []` 把 minimal 恢复正常流程；自定义名单同样按 id 生效。
@@ -9,8 +9,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bootAdapterComposition, executeToolCall } from './harness.mjs';
 import { dshModule } from '../../contracts/install-resolver.mjs';
+import { entries as ENTRIES } from './rc1-helpers.mjs';
 
-const ENTRIES = ['tool_list', 'tool_load', 'tool_search', 'tool_unload'];
 /** 全局（继承）工具：非 preset 注册，停用场景下必须照旧可见可执行。 */
 const INHERITED = 'fixture_hidden_inherited';
 const fixture = new URL('./fixtures/preset-tool.mjs', import.meta.url).href;
@@ -63,7 +63,7 @@ function call(host, handle, name, callId, args = { text: 'ok' }) {
 
 const namesOf = request => request.tools.map(tool => tool.name);
 
-test('DP1: minimal 会话看不到四入口，原生/预置工具不遮罩也不要求 admission', async () => {
+test('DP1: minimal 会话看不到三入口，原生/预置工具不遮罩也不要求 admission', async () => {
   store.reset();
   const host = await boot();
   let handle;
@@ -81,7 +81,7 @@ test('DP1: minimal 会话看不到四入口，原生/预置工具不遮罩也不
     assert.equal(inherited.isError, false, '停用场景不得要求 admission');
     assert.equal(store.bodyCount('dp-inherited'), 1);
 
-    // 四入口被掩码移出可见面，猜名调用也不可派发。
+    // 三入口被掩码移出可见面，猜名调用也不可派发。
     const guessed = await call(host, handle, 'tool_list', 'dp-guess-list', {});
     assert.equal(guessed.isError, true, '停用场景下入口调用必须被拒');
     assert.equal(store.bodyCount('dp-guess-list'), 0);

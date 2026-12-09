@@ -131,39 +131,53 @@ test('Alpha 3: per-Agent registry entries become discoverable as host availabili
     assert.equal(discovery.tracker.get(agent.session.id, tool.name), undefined)
   })
 
-test('rc.1 mask: tool_unload 下一步撤销声明且执行拒绝，重新 load 恢复', async t => {
+test('rc.1 mask: 宿主撤销可见权后不再披露或执行，解除限制仍须重新 load', async t => {
   const boot = await setup(t)
-  const agent = await agentFor(t, boot, 'mask-unload')
-  queueResponse({ toolCalls: [call('load', 'tool_load', { names: ['fixture_hidden_inherited'] })] })
-  queueResponse({ toolCalls: [call('before', 'fixture_hidden_inherited', { text: 'yes' }), call('unload', 'tool_unload', { names: ['fixture_hidden_inherited'] })] })
-  queueResponse({ toolCalls: [call('revoked', 'fixture_hidden_inherited', { text: 'no' })] })
+  const name = 'fixture_hidden_inherited', agent = await agentFor(t, boot, 'mask-revoke')
+  queueResponse({ toolCalls: [call('load', 'tool_load', { names: [name] })] })
+  queueResponse({ toolCalls: [call('before', name, { text: 'yes' })] })
   queueResponse({ text: 'done' })
   await turn(agent)
-  assert.equal(namesAt(1).includes('fixture_hidden_inherited'), true)
-  assert.equal(namesAt(2).includes('fixture_hidden_inherited'), false)
+  assert.equal(namesAt(1).includes(name), true)
   assert.equal(store.bodyCount('before'), 1)
+  const lift = agent.ctx.tools.restrict({ deny: [name] })
+  t.after(lift)
+  const offset = store.requests.length
+  queueResponse({ toolCalls: [call('blocked-load', 'tool_load', { names: [name] }), call('revoked', name, { text: 'no' })] })
+  queueResponse({ text: 'denied' })
+  await turn(agent)
+  assert.equal(namesAt(offset).includes(name), false)
   assert.equal(store.bodyCount('revoked'), 0)
-  assert.equal(boot.ctx.get('progressiveDiscovery').tracker.get(agent.session.id, 'fixture_hidden_inherited'), undefined)
-  queueResponse({ toolCalls: [call('reload', 'tool_load', { names: ['fixture_hidden_inherited'] })] })
-  queueResponse({ toolCalls: [call('restored', 'fixture_hidden_inherited', { text: 'yes' })] })
+  assert.equal(JSON.parse(textOf(resultFor(agent, 'blocked-load'))).ok, false)
+  assert.equal(boot.ctx.get('progressiveDiscovery').tracker.get(agent.session.id, name), undefined)
+  await lift()
+  queueResponse({ toolCalls: [call('lifted-guess', name, { text: 'no' }), call('reload', 'tool_load', { names: [name] })] })
+  queueResponse({ toolCalls: [call('restored', name, { text: 'yes' })] })
   queueResponse({ text: 'done' })
   await turn(agent)
+  assert.equal(store.bodyCount('lifted-guess'), 0)
   assert.equal(store.bodyCount('restored'), 1)
 })
 
-test('rc.1 in-history: unload 后历史 schema 保留但 admission 已撤销', async t => {
+test('rc.1 in-history: 宿主撤权后仍发送历史 schema，但保留的 schema 不能执行', async t => {
   const boot = await setup(t)
-  const agent = await agentFor(t, boot, 'mask-history', 'fixture-in-history')
-  queueResponse({ toolCalls: [call('history-load', 'tool_load', { names: ['fixture_hidden_inherited'] })] })
-  queueResponse({ toolCalls: [call('history-before', 'fixture_hidden_inherited', { text: 'yes' }), call('history-unload', 'tool_unload', { names: ['fixture_hidden_inherited'] })] })
-  queueResponse({ toolCalls: [call('history-after', 'fixture_hidden_inherited', { text: 'no' })] })
+  const name = 'fixture_hidden_inherited', agent = await agentFor(t, boot, 'mask-history', 'fixture-in-history')
+  queueResponse({ toolCalls: [call('history-load', 'tool_load', { names: [name] })] })
+  queueResponse({ toolCalls: [call('history-before', name, { text: 'yes' })] })
   queueResponse({ text: 'done' })
   await turn(agent)
   assert.equal(store.bodyCount('history-before'), 1)
+  const offset = store.requests.length
+  t.after(agent.ctx.tools.restrict({ deny: [name] }))
+  queueResponse({ toolCalls: [call('history-after', name, { text: 'no' })] })
+  queueResponse({ text: 'done' })
+  await turn(agent)
   assert.equal(store.bodyCount('history-after'), 0)
-  assert.equal(boot.ctx.tools.get('fixture_hidden_inherited', agent), undefined, 'current registry view is masked')
-  assert.equal(namesAt(2).includes('fixture_hidden_inherited'), true, 'host route retains historical schema')
-  assert.ok(store.requests[2].messages.some(m => JSON.stringify(m.content).includes('tool-removal')))
+  assert.equal(resultFor(agent, 'history-after').isError, true)
+  assert.equal(boot.ctx.tools.get(name, agent), undefined, 'current registry view is masked')
+  assert.equal(boot.ctx.get('progressiveDiscovery').tracker.get(agent.session.id, name), undefined)
+  assert.equal(namesAt(offset).includes(name), true, 'host route retains historical schema')
+  assert.ok(store.requests[offset].messages.some(m => JSON.stringify(m.content).includes('tool-removal')))
 })
 
 test('rc.1 mask: 外部限制不可绕过，自有掩码替换无反馈环', async t => {
@@ -254,7 +268,7 @@ test('rc.1 mask: 换版拒绝旧 admission，重新 load 后下步执行新版',
   assert.equal(store.requests.at(-1).tools.find(t => t.name === 'reload_target').description, 'second version')
 })
 
-test('rc.1 guard: 四个 entry 被 own 同名覆盖时均拒绝执行', async t => {
+test('rc.1 guard: 三个 entry 被 own 同名覆盖时均拒绝执行', async t => {
   const boot = await setup(t)
   const agent = await agentFor(t, boot, 'mask-entry-shadow')
   let executions = 0

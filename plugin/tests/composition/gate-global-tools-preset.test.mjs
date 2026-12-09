@@ -5,11 +5,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bootAdapterComposition, executeToolCall, liveConfigOf } from './harness.mjs';
 import { dshModule } from '../../contracts/install-resolver.mjs';
+import { entries as ENTRIES } from './rc1-helpers.mjs';
 const { createUserMessage } = await import(dshModule('@deepseek-ai/dsh-llm'));
 const { store, queueResponse } = await import('../../fixtures/mock-store.mjs');
 const TOOL_A = 'fixture_preset_a';
 const TOOL_B = 'fixture_preset_b';
-const ENTRIES = ['tool_list', 'tool_load', 'tool_search', 'tool_unload'];
 const fixture = new URL('./fixtures/preset-tool.mjs', import.meta.url).href;
 async function boot(config = {}) {
   const host = await bootAdapterComposition({ fixtures: ['mock-provider', 'inherited-tools', 'scope-tools'], adapterSchema: true,

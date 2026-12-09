@@ -6,10 +6,10 @@ import assert from 'node:assert/strict';
 import { bootAdapterComposition, executeToolCall } from './harness.mjs';
 import { dshModule } from '../../contracts/install-resolver.mjs';
 import { store, queueResponse } from '../../fixtures/mock-store.mjs';
+import { entries as ENTRIES } from './rc1-helpers.mjs';
 const { createUserMessage } = await import(dshModule('@deepseek-ai/dsh-llm'));
 const { defineTool } = await import(dshModule('@deepseek-ai/dsh-tools'));
 const fixtures = ['mock-provider', 'inherited-tools', 'scope-tools'];
-const ENTRIES = ['tool_list', 'tool_load', 'tool_search', 'tool_unload'];
 const HIDDEN = 'fixture_hidden_inherited';
 async function turn(handle, text) {
   handle.agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }));

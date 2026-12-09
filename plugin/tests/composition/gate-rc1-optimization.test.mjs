@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { executeToolCall } from './harness.mjs';
 import { createAdmissionTracker } from '../../adapters/dsh/admission.mjs';
 import { setup, agentFor, turn, call, queueResponse, store, payloadFor, registerTool } from './rc1-helpers.mjs';
+import { holdNextResponse } from '../../fixtures/mock-store.mjs';
 
 async function entry(boot, agent, name, names, id = name) {
   const result = await executeToolCall(boot.ctx, { agent, name, arguments: { names }, callId: id, signal: new AbortController().signal });
@@ -19,36 +20,39 @@ test('rc.1 optimization: own-scope load cannot authorize another call in the sam
   assert.equal(payloadFor(agent, 'load-own').ok, true);
 });
 
-test('rc.1 optimization: own unload and reload in one response never restore step permission', async t => {
+test('rc.1 optimization: same-wire own replacement during a request cannot use the old step admission', async t => {
   const boot = await setup(t), agent = await agentFor(t, boot, 'opt-own-reload');
-  queueResponse({ toolCalls: [call('first-load', 'tool_load', { names: ['fixture_hidden_scope'] })] });
-  queueResponse({ toolCalls: [call('revoke-own', 'tool_unload', { names: ['fixture_hidden_scope'] }), call('reload-own', 'tool_load', { names: ['fixture_hidden_scope'] }), call('same-reload', 'fixture_hidden_scope', { text: 'no' })] });
-  queueResponse({ toolCalls: [call('next-reload', 'fixture_hidden_scope', { text: 'yes' })] });
-  queueResponse({ text: 'done' }); await turn(agent);
-  assert.equal(store.bodyCount('same-reload'), 0);
-  assert.equal(store.bodyCount('next-reload'), 1);
+  const name = 'own_replace', executions = [];
+  const install = version => registerTool(agent.ctx, name, 'stable description', (_args, exec) => { executions.push([version, exec.callId]); return version; });
+  let remove = await install('first'); t.after(() => remove());
+  queueResponse({ toolCalls: [call('first-load', 'tool_load', { names: [name] })] });
+  queueResponse({ toolCalls: [call('before-replacement', name)] });
+  queueResponse({ text: 'first done' }); await turn(agent);
+  assert.deepEqual(executions, [['first', 'before-replacement']]);
+
+  const gate = holdNextResponse();
+  queueResponse({ toolCalls: [call('reload-own', 'tool_load', { names: [name] }), call('same-reload', name)] });
+  queueResponse({ toolCalls: [call('next-reload', name)] });
+  queueResponse({ text: 'done' });
+  const pending = turn(agent);
+  try {
+    await gate.entered; // The old definition was admitted when this request's tool set was fixed.
+    await remove(); remove = await install('second');
+    assert.equal(boot.ctx.get('progressiveDiscovery').tracker.get(agent.session.id, name), undefined);
+  } finally { gate.release(); await pending; }
+  assert.equal(payloadFor(agent, 'reload-own').ok, true);
+  assert.deepEqual(executions, [['first', 'before-replacement'], ['second', 'next-reload']]);
 });
 
-test('rc.1 optimization: failed mixed unload preserves state; legal retry revokes real execution', async t => {
-  const boot = await setup(t), agent = await agentFor(t, boot, 'opt-atomic');
-  const name = 'fixture_hidden_inherited', service = boot.ctx.get('progressiveDiscovery');
-  await entry(boot, agent, 'tool_load', [name]);
-  assert.equal((await entry(boot, agent, 'tool_unload', [name, 'tool_list'], 'invalid')).ok, false);
-  assert.equal(service.sessions.get(agent.session.id).engine.selectedOf(agent.session.id).size, 1);
-  assert.ok(service.tracker.get(agent.session.id, name));
-  assert.equal((await entry(boot, agent, 'tool_unload', [name], 'valid')).ok, true);
-  assert.equal(service.tracker.get(agent.session.id, name), undefined);
-  const result = await executeToolCall(boot.ctx, { agent, name, arguments: { text: 'no' }, callId: 'revoked', signal: new AbortController().signal });
-  assert.equal(result.isError, true);
-});
-
-test('rc.1 optimization: final unload deletes the durable snapshot; a new tracker seeds no admission', async t => {
+test('rc.1 optimization: unregistering the last admitted tool deletes its real durable snapshot', async t => {
   const boot = await setup(t), agent = await agentFor(t, boot, 'opt-revoke-durable');
-  const name = 'fixture_hidden_inherited', service = boot.ctx.get('progressiveDiscovery');
+  const name = 'durable_target', service = boot.ctx.get('progressiveDiscovery');
+  const unregister = await registerTool(boot.ctx, name, 'durable target', () => 'ok'); t.after(unregister);
   await entry(boot, agent, 'tool_load', [name]); await service.tracker.drain();
   const durable = service.tracker.holder.store;
   assert.equal(durable.get(agent.session.id).admissions.length, 1);
-  await entry(boot, agent, 'tool_unload', [name]); await service.tracker.drain();
+  await unregister(); await service.tracker.drain();
+  assert.equal(service.tracker.get(agent.session.id, name), undefined);
   assert.equal(durable.get(agent.session.id), undefined);
   const restored = createAdmissionTracker(); restored.holder.store = durable; restored.seedSession(agent.session.id);
   assert.equal(restored.admissionsFor(agent.session.id).size, 0); await restored.dispose();
@@ -89,15 +93,17 @@ test('rc.1 optimization: volatile removal syncs engine, mask and guard before re
   const agent = await agentFor(t, boot, 'opt-volatile'), service = boot.ctx.get('progressiveDiscovery');
   const config = boot.adapterEntryState();
   await config.update({ config: { ...config.options.config, alwaysVisible: [] } }); await boot.loader.await();
-  service.lifecycle.reconcileMask(agent.session.id);
+  assert.equal(boot.ctx.tools.get(name, agent), undefined);
+  const use = id => executeToolCall(boot.ctx, { agent, name, arguments: { text: 'test' }, callId: id, signal: new AbortController().signal });
+  assert.equal((await use('removed-default')).isError, true);
   const result = await entry(boot, agent, 'tool_load', [name]);
   assert.deepEqual(result.data.loaded, [name]);
   assert.ok(service.tracker.get(agent.session.id, name));
   assert.ok(boot.ctx.tools.get(name, agent));
-  await entry(boot, agent, 'tool_unload', [name]);
   await config.update({ config: { ...config.options.config, alwaysVisible: [name] } }); await boot.loader.await();
-  service.lifecycle.reconcileMask(agent.session.id);
-  assert.equal((await entry(boot, agent, 'tool_unload', [name], 'protected')).ok, false);
+  await config.update({ config: { ...config.options.config, alwaysVisible: [] } }); await boot.loader.await();
+  assert.ok(service.tracker.get(agent.session.id, name), 'editing the default list does not revoke an explicit admission');
+  assert.equal((await use('admitted-after-edits')).isError, false);
 });
 
 test('rc.1 optimization: disabled initial injection also gates own core-name tools', async t => {
@@ -112,10 +118,12 @@ test('rc.1 optimization: disabled initial injection also gates own core-name too
   assert.equal(loaded.isError, false); assert.equal(executions, 1);
 });
 
-test('rc.1 optimization: a late storage provider cannot resurrect an unloaded name', async t => {
+test('rc.1 optimization: a late storage provider cannot revive an admission after host replacement', async t => {
   const boot = await setup(t, { omitStorage: true });
   const agent = await agentFor(t, boot, 'opt-late-revoke');
-  const service = boot.ctx.get('progressiveDiscovery'), name = 'fixture_hidden_inherited';
+  const service = boot.ctx.get('progressiveDiscovery'), name = 'late_target';
+  const install = () => registerTool(boot.ctx, name, 'stable description', () => 'ok');
+  let unregister = await install(); t.after(() => unregister());
   const target = [...service.sessions.get(agent.session.id).engine.getCatalog().entries.values()].find(x => x.name === name);
   const records = new Map([[agent.session.id, { sessionId: agent.session.id, admissions: [{ name, toolId: target.toolId, schemaDigest: target.schemaDigest, at: 1 }] }]]);
   let release, entered;
@@ -126,7 +134,10 @@ test('rc.1 optimization: a late storage provider cannot resurrect an unloaded na
   } });
   t.after(() => { release(); remove?.(); });
   await started;
-  assert.equal((await entry(boot, agent, 'tool_unload', [name])).ok, true);
+  assert.equal((await entry(boot, agent, 'tool_load', [name])).ok, true);
+  assert.ok(service.tracker.get(agent.session.id, name));
+  await unregister(); unregister = await install();
+  assert.ok(boot.ctx.tools.get(name), 'same name and wire are present again before the stale read');
   release(); await service.tracker.holder.store.ensureOpen(); await service.tracker.drain();
   assert.equal(service.tracker.get(agent.session.id, name), undefined);
   assert.equal(records.has(agent.session.id), false);
@@ -137,47 +148,53 @@ test('rc.1 optimization: immediate plugin disposal drains queued real durable wr
   const boot = await setup(t), agent = await agentFor(t, boot, 'opt-dispose-drain');
   const service = boot.ctx.get('progressiveDiscovery'), durable = service.tracker.holder.store;
   await durable.ensureOpen();
-  let saved;
+  let saved, entered, release;
+  const started = new Promise(resolve => { entered = resolve; }), gate = new Promise(resolve => { release = resolve; });
   const put = durable.put.bind(durable);
-  durable.put = async record => { await put(record); saved = record; };
-  const runtime = service.sessions.get(agent.session.id);
-  const loaded = await runtime.engine.handleLoad({ names: ['fixture_hidden_inherited'] }, runtime.scope);
-  service.lifecycle.commitAdmissions(runtime, loaded.admitted);
-  await boot.adapterEntryState().fiber.dispose();
+  durable.put = async record => { entered(); await gate; await put(record); saved = record; };
+  assert.equal((await entry(boot, agent, 'tool_load', ['fixture_hidden_inherited'])).ok, true);
+  await started;
+  const disposing = boot.adapterEntryState().fiber.dispose();
+  try { assert.equal(durable.status, 'open', 'store remains open while the write is blocked'); }
+  finally { release(); await disposing; }
   assert.equal(saved?.admissions[0].name, 'fixture_hidden_inherited');
   assert.equal(durable.status, 'closed');
   assert.equal(service.sessions.size, 0);
 });
 
-test('rc.1 optimization: entry unload committed during disposal drains revocation before close', async t => {
-  const boot = await setup(t), agent = await agentFor(t, boot, 'opt-dispose-revoke');
+test('rc.1 optimization: a load in flight while the plugin is disposed cannot commit a late admission', async t => {
+  const boot = await setup(t), agent = await agentFor(t, boot, 'opt-dispose-load');
   const service = boot.ctx.get('progressiveDiscovery'), name = 'fixture_hidden_inherited';
-  await entry(boot, agent, 'tool_load', [name]); await service.tracker.drain();
   const runtime = service.sessions.get(agent.session.id), durable = service.tracker.holder.store;
+  await durable.ensureOpen();
   let release, entered;
   const gate = new Promise(r => { release = r; }), started = new Promise(r => { entered = r; });
-  const unload = runtime.engine.handleUnload.bind(runtime.engine);
-  runtime.engine.handleUnload = async (...args) => { const result = await unload(...args); entered(); await gate; return result; };
-  let revoked = false;
-  const remove = durable.remove.bind(durable);
-  durable.remove = async id => { await remove(id); revoked = true; };
-  const pending = boot.ctx.tools.get('tool_unload').execute({ names: [name] }, { agent });
+  const load = runtime.engine.handleLoad.bind(runtime.engine);
+  runtime.engine.handleLoad = async (...args) => { const result = await load(...args); entered(); await gate; return result; };
+  const writes = [], put = durable.put.bind(durable);
+  durable.put = async record => { writes.push(record); return put(record); };
+  const pending = executeToolCall(boot.ctx, { agent, name: 'tool_load', callId: 'pending-load', arguments: { names: [name] }, signal: new AbortController().signal });
   await started;
+  const stopped = new Promise(resolve => runtime.disposedSignal.signal.addEventListener('abort', resolve, { once: true }));
   const disposing = boot.adapterEntryState().fiber.dispose();
-  release(); await pending; await disposing;
-  assert.equal(revoked, true, 'already committed unload continuation must reach durable delete');
+  try { await stopped; } finally { release(); }
+  await pending; await disposing;
+  assert.deepEqual(writes, [], 'no stale admission reached storage');
+  assert.equal(service.tracker.get(agent.session.id, name), undefined);
   assert.equal(durable.status, 'closed');
   assert.equal(service.sessions.size, 0);
 });
 
 test('rc.1 optimization: pure mask churn never refreshes catalogs or retains released filters', async t => {
-  const boot = await setup(t), agent = await agentFor(t, boot, 'opt-mask-churn');
+  const boot = await setup(t, { adapterSchema: true }), agent = await agentFor(t, boot, 'opt-mask-churn');
   const service = boot.ctx.get('progressiveDiscovery');
+  const config = boot.adapterEntryState(), name = 'fixture_hidden_inherited';
   let refreshed = 0; const original = service.lifecycle.onRegistryChange;
   service.lifecycle.onRegistryChange = (...args) => { refreshed++; return original(...args); };
   for (let i = 0; i < 20; i++) {
-    await entry(boot, agent, 'tool_load', ['fixture_hidden_inherited'], `load-${i}`);
-    await entry(boot, agent, 'tool_unload', ['fixture_hidden_inherited'], `unload-${i}`);
+    const visible = i % 2 === 0;
+    await config.update({ config: { ...config.options.config, alwaysVisible: visible ? [name] : [] } }); await boot.loader.await();
+    assert.equal(boot.ctx.tools.get(name, agent) !== undefined, visible);
   }
   await service.tracker.drain();
   assert.equal(refreshed, 0);

@@ -1,15 +1,13 @@
-// rc.1 admission 生命周期：候选引用、会话隔离、公开 unload、durable resume。
-// 旧「禁止 unload / canonical 回执回放 / 恢复请求屏障」不再有等价契约；
-// 分别改测第四入口撤权、admission 持久化恢复与 whenReady 立即 ready。
+// admission 生命周期：候选引用、会话隔离、无模型撤权入口、持久化恢复。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { dshModule } from '../../contracts/install-resolver.mjs'
 import { bootAdapterComposition, createNativeTestAgent, forkServices, startFork } from './harness.mjs'
+import { entries as ENTRIES, registerTool, resultFor as toolMessageFor } from './rc1-helpers.mjs'
 import { store, queueResponse, holdNextResponse } from '../../fixtures/mock-store.mjs'
 
 const HIDDEN = 'fixture_hidden_inherited'
 const FIXTURES = ['mock-provider', 'inherited-tools', 'scope-tools']
-const ENTRIES = ['tool_list', 'tool_load', 'tool_search', 'tool_unload']
 const namesOf = request => (request?.tools ?? []).map(tool => tool.name)
 
 async function boot(t, options = {}) {
@@ -85,37 +83,41 @@ test('S03c: 跨会话 ref 被拒，A 的 admission 不泄漏到 B', async t => {
   assert.ok(store.requests.slice(before).every(request => !namesOf(request).includes(HIDDEN)))
 })
 
-test('F08: tool_unload 撤销 admission，下一步重掩码、拒执行，reload 恢复', async t => {
+test('F08: 不再注册旧模型入口，给三入口传卸载 action 也不会撤销准入', async t => {
   store.reset()
   const comp = await boot(t)
-  const handle = await create(t, comp, 'l-unload')
+  const id = 'l-no-model-revocation'
+  const handle = await create(t, comp, id)
+  assert.equal(comp.ctx.tools.get('tool_unload'), undefined, '没有第三方同名注册')
   queueResponse({ toolCalls: [{ id: 'load', name: 'tool_load', arguments: { names: [HIDDEN] } }] })
-  queueResponse({ toolCalls: [{ id: 'before-unload', name: HIDDEN, arguments: { text: 'before' } }] })
   queueResponse({ text: 'loaded' })
-  await turn(handle, 'Load and use.')
-  assert.equal(store.bodyCount('before-unload'), 1)
-  const start = store.requests.length
-  queueResponse({ toolCalls: [{ id: 'unload', name: 'tool_unload', arguments: { names: [HIDDEN] } }] })
-  queueResponse({ toolCalls: [{ id: 'after-unload', name: HIDDEN, arguments: { text: 'after' } }] })
-  queueResponse({ text: 'unloaded' })
-  await turn(handle, 'Unload then try again.')
-  const unloaded = await resultFor(comp, 'l-unload', 'unload')
-  assert.equal(unloaded.ok, true)
-  assert.deepEqual(unloaded.data.unloaded, [HIDDEN])
-  assert.equal(store.bodyCount('after-unload'), 0)
-  assert.ok(store.requests.slice(start + 1).every(request => !namesOf(request).includes(HIDDEN)))
+  await turn(handle, 'Load the hidden tool.')
+  assert.equal((await resultFor(comp, id, 'load')).ok, true)
   const service = comp.ctx.get('progressiveDiscovery')
-  assert.equal(service.tracker.get('l-unload', HIDDEN), undefined)
-  assert.equal(service.lifecycle.admittedNamesOf('l-unload').size, 0)
-  queueResponse({ toolCalls: [{ id: 'reload', name: 'tool_load', arguments: { names: [HIDDEN] } }] })
-  queueResponse({ toolCalls: [{ id: 'after-reload', name: HIDDEN, arguments: { text: 'again' } }] })
-  queueResponse({ text: 'reloaded' })
-  await turn(handle, 'Reload and use.')
-  assert.equal((await resultFor(comp, 'l-unload', 'reload')).ok, true)
-  assert.equal(store.bodyCount('after-reload'), 1)
+  const admission = structuredClone(service.tracker.get(id, HIDDEN))
+  assert.ok(admission)
+  const start = store.requests.length
+  queueResponse({ toolCalls: [
+    { id: 'retired-entry', name: 'tool_unload', arguments: { names: [HIDDEN] } },
+    { id: 'action-list', name: 'tool_list', arguments: { action: 'unload' } },
+    { id: 'action-search', name: 'tool_search', arguments: { category: 'all', query: HIDDEN, action: 'unload' } },
+    { id: 'action-load', name: 'tool_load', arguments: { names: [HIDDEN], action: 'unload' } },
+  ] })
+  queueResponse({ toolCalls: [{ id: 'still-admitted', name: HIDDEN, arguments: { text: 'after' } }] })
+  queueResponse({ text: 'done' })
+  await turn(handle, 'Try the removed control, then use the admitted tool.')
+  assert.equal(toolMessageFor(handle.agent, 'retired-entry').isError, true)
+  for (const key of ['action-list', 'action-search', 'action-load']) {
+    const message = toolMessageFor(handle.agent, key)
+    if (!message.isError) assert.equal((await resultFor(comp, id, key)).ok, false, key)
+  }
+  assert.deepEqual(service.tracker.get(id, HIDDEN), admission)
+  assert.ok(store.requests.slice(start).every(request => namesOf(request).includes(HIDDEN) && !namesOf(request).includes('tool_unload')))
+  assert.equal(store.bodyCount('retired-entry'), 0)
+  assert.equal(store.bodyCount('still-admitted'), 1)
 })
 
-test('L01: 真关闭服务后同根 resume，从 admission store 恢复且立即 ready', async t => {
+test('L01: 同根冷恢复仍有效的准入，不复活已注销又同 wire 重挂的工具', async t => {
   store.reset()
   const first = await bootAdapterComposition({ fixtures: FIXTURES, adapter: {} })
   let resumed
@@ -124,6 +126,9 @@ test('L01: 真关闭服务后同根 resume，从 admission store 恢复且立即
   const sessionId = 'l-resume'
   const serviceBefore = first.ctx.get('progressiveDiscovery')
   assert.ok(serviceBefore, first.activationErrors().join('\n'))
+  const removed = 'cold_replaced_target', executions = []
+  const install = (ctx, version) => registerTool(ctx, removed, 'same wire across restart', (_args, exec) => { executions.push([version, exec.callId]); return version })
+  const unregister = await install(first.ctx, 'before'); t.after(unregister)
   const durable = serviceBefore.tracker.holder.store
   assert.ok(durable, '真实 storageDomain 必须已绑定')
   await durable.ensureOpen()
@@ -138,7 +143,8 @@ test('L01: 真关闭服务后同根 resume，从 admission store 恢复且立即
     return result
   }
   const handle = await createNativeTestAgent(first, sessionId)
-  queueResponse({ toolCalls: [{ id: 'persist-load', name: 'tool_load', arguments: { names: [HIDDEN] } }] })
+  queueResponse({ toolCalls: [{ id: 'persist-load', name: 'tool_load', arguments: { names: [HIDDEN, removed] } }] })
+  queueResponse({ toolCalls: [{ id: 'cold-original-use', name: removed, arguments: {} }] })
   queueResponse({ text: 'persisted' })
   try {
     await turn(handle, 'Load before restart.')
@@ -147,11 +153,17 @@ test('L01: 真关闭服务后同根 resume，从 admission store 恢复且立即
     await bounded(wrote, 'real admission store.put')
     assert.ok(writes.some(record => record.sessionId === sessionId && record.admissions.some(row => row.name === HIDDEN && row.schemaDigest)),
       '真实 store.put 完成并带接纳指纹，不能只测内存')
+    assert.ok(durable.get(sessionId).admissions.some(row => row.name === removed))
+    assert.deepEqual(executions, [['before', 'cold-original-use']])
+    await unregister()
+    await serviceBefore.tracker.drain()
+    assert.deepEqual(durable.get(sessionId).admissions.map(row => row.name), [HIDDEN], '宿主撤权必须写回持久快照')
   } finally {
     await handle.dispose()
     await first.closeServices()
   }
   resumed = await bootAdapterComposition({ fixtures: FIXTURES, adapter: {}, tmpRoot: first.tmpRoot })
+  t.after(await install(resumed.ctx, 'after'))
   handle2 = await resumed.ctx.agents.resume({ resumeSessionId: sessionId,
     agentOptions: { provider: 'fixture-mock', model: 'fixture-model' } })
   const service = resumed.ctx.get('progressiveDiscovery')
@@ -161,7 +173,8 @@ test('L01: 真关闭服务后同根 resume，从 admission store 恢复且立即
   assert.deepEqual([...runtime.engine.selectedOf(sessionId).values()].map(row => row.name), [HIDDEN])
   store.reset()
   queueResponse({ toolCalls: [{ id: 'resume-use', name: HIDDEN, arguments: { text: 'restored' } },
-    { id: 'resume-guess-own', name: 'fixture_hidden_scope', arguments: { text: 'not admitted' } }] })
+    { id: 'resume-guess-own', name: 'fixture_hidden_scope', arguments: { text: 'not admitted' } },
+    { id: 'resume-without-reload', name: removed, arguments: {} }] })
   queueResponse({ text: 'resumed' })
   await turn(handle2, 'Continue after restart.')
   assert.ok(namesOf(store.requests[0]).includes(HIDDEN), '恢复后首请求含准入项')
@@ -169,6 +182,15 @@ test('L01: 真关闭服务后同根 resume，从 admission store 恢复且立即
   assert.ok(namesOf(store.requests[0]).includes('fixture_hidden_scope'), 'own-scope 不可遮的宿主边界')
   assert.equal(store.bodyCount('resume-use'), 1)
   assert.equal(store.bodyCount('resume-guess-own'), 0)
+  assert.equal(namesOf(store.requests[0]).includes(removed), false)
+  assert.equal(toolMessageFor(handle2.agent, 'resume-without-reload').isError, true)
+  assert.deepEqual(executions, [['before', 'cold-original-use']])
+  queueResponse({ toolCalls: [{ id: 'cold-reload', name: 'tool_load', arguments: { names: [removed] } }] })
+  queueResponse({ toolCalls: [{ id: 'cold-new-use', name: removed, arguments: {} }] })
+  queueResponse({ text: 'reloaded' })
+  await turn(handle2, 'Load the re-registered tool after the restart.')
+  assert.equal((await resultFor(resumed, sessionId, 'cold-reload')).ok, true)
+  assert.deepEqual(executions, [['before', 'cold-original-use'], ['after', 'cold-new-use']])
 })
 
 async function bounded(promise, label) {

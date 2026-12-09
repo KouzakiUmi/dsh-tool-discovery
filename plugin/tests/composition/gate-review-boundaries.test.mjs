@@ -2,13 +2,13 @@
 // 旧 RB1/RB1b/RB4 的 sessionQuery 恢复等待与超时屏障已删除：改测 admission
 // store 延迟 open 时立即 ready+全遮，真实读回后修正掩码。旧 RB2 incompatible
 // 改为零准入+可重新 load；旧 RB3 incoming 重复投影不再归插件控制，改测宿主
-// 同名覆盖四入口时拒执行（不能等价保留 provider 声明去重断言）。
+// 同名覆盖三入口时拒执行（不能等价保留 provider 声明去重断言）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { dshModule } from '../../contracts/install-resolver.mjs'
 import { bootAdapterComposition, createNativeTestAgent, executeToolCall } from './harness.mjs'
 import { store, queueResponse } from '../../fixtures/mock-store.mjs'
-import { ENTRY_TOOL_NAMES } from '../../domain/index.mjs'
+import { entries as ENTRY_TOOL_NAMES } from './rc1-helpers.mjs'
 
 const HIDDEN = 'fixture_hidden_inherited'
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
@@ -131,7 +131,7 @@ for (const entry of ENTRY_TOOL_NAMES) {
       output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
       execute: () => { bodyCalls++; return 'shadow ran' } })
     t.after(dispose)
-    const args = entry === 'tool_search' ? { category: 'all', query: 'hidden' } : entry === 'tool_load' || entry === 'tool_unload' ? { names: [HIDDEN] } : {}
+    const args = entry === 'tool_search' ? { category: 'all', query: 'hidden' } : entry === 'tool_load' ? { names: [HIDDEN] } : {}
     const execute = callId => executeToolCall(comp.ctx, { agent: handle.agent, name: entry, callId, arguments: args, signal: new AbortController().signal })
     assert.equal((await execute('shadow-denied')).isError, true)
     assert.equal(bodyCalls, 0, '覆盖入口 body 不得执行')

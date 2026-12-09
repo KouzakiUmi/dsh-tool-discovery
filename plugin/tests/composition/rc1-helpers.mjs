@@ -4,7 +4,8 @@ import { dshModule } from '../../contracts/install-resolver.mjs'
 import { bootAdapterComposition } from './harness.mjs'
 import { store, queueResponse } from '../../fixtures/mock-store.mjs'
 export { store, queueResponse }
-export const entries = ['tool_list', 'tool_search', 'tool_load', 'tool_unload']
+// Test oracle: independent of the production registry, including in disabled presets.
+export const entries = ['tool_list', 'tool_search', 'tool_load']
 export async function setup(t, options = {}) {
   store.reset()
   const boot = await bootAdapterComposition({ fixtures: ['mock-provider', 'inherited-tools', 'scope-tools'], adapter: { alwaysVisible: [], respectAlwaysVisible: true, alwaysAllowPresetTools: false }, ...options })

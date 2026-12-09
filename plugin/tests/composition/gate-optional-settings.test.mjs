@@ -1,15 +1,15 @@
 // rc.1 admission + mask：真实 Loader/agent/provider，存储只写测试私有目录。
 // OS1 旧严格基线/描述精简/PTC 兼容键已从 Config 删除：这里验证旧 profile 里残留的同名键
 // 仍能激活、不阻断请求，也不授权隐藏工具（宿主 schemastery 非严格合并原样带过）。
-// OS2 保留无存储的会话内 load/use，并覆盖第四入口 unload；OS3 保留 volatile 和新会话采用配置。
+// OS2 覆盖无存储的会话内 load/use 与宿主注销撤权；OS3 保留 volatile 和新会话采用配置。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bootAdapterComposition, executeToolCall, liveConfigOf } from './harness.mjs';
 import { dshModule } from '../../contracts/install-resolver.mjs';
+import { entries as ENTRIES } from './rc1-helpers.mjs';
 
 const HIDDEN = 'fixture_hidden_inherited';
 const FIXTURES = ['mock-provider', 'inherited-tools', 'scope-tools'];
-const ENTRIES = ['tool_list', 'tool_load', 'tool_search', 'tool_unload'];
 const { store, queueResponse } = await import('../../fixtures/mock-store.mjs');
 const { createUserMessage } = await import(dshModule('@deepseek-ai/dsh-llm'));
 const namesOf = request => request.tools.map(tool => tool.name);
@@ -52,7 +52,7 @@ for (const requireTrustedEpoch of [false, true]) test(`OS1: 已移除的旧键 $
   } finally { await handle?.dispose(); await boot.dispose(); }
 });
 
-test('OS2: 无 storageDomain 时仍可请求、load/use/unload；own-scope 可见但未加载不可执行', async () => {
+test('OS2: 无存储时仍可 load/use；宿主注销后撤权，own-scope 未加载也不可执行', async () => {
   store.reset();
   const boot = await bootAdapterComposition({ fixtures: FIXTURES, adapterSchema: true, omitStorage: true,
     adapter: { alwaysVisible: [HIDDEN], initialToolsEnabled: false } });
@@ -67,18 +67,23 @@ test('OS2: 无 storageDomain 时仍可请求、load/use/unload；own-scope 可�
     assert.equal(store.bodyCount('os-unloaded-own'), 0);
     queueResponse({ toolCalls: [{ id: 'os-load', name: 'tool_load', arguments: { names: [HIDDEN] } }] });
     queueResponse({ toolCalls: [{ id: 'os-use', name: HIDDEN, arguments: { text: 'ok' } }] });
-    queueResponse({ toolCalls: [{ id: 'os-unload', name: 'tool_unload', arguments: { names: [HIDDEN] } }] });
     queueResponse({ text: 'done' });
-    await turn(handle, 'Load, use, then unload a tool.');
-    assert.equal(store.requests.length, 4);
+    await turn(handle, 'Load and use a tool.');
+    assert.equal(store.requests.length, 3);
     assert.deepEqual(namesOf(store.requests[0]).sort(), ['fixture_hidden_scope', ...ENTRIES].sort());
     assert.ok(namesOf(store.requests[1]).includes(HIDDEN), '下一步增加声明');
     assert.equal(store.bodyCount('os-use'), 1);
-    assert.equal(namesOf(store.requests[3]).includes(HIDDEN), false, 'unload 后新请求无该声明');
+    const provider = boot.loader.entries().find(entry => entry.id === 'fx-inherited-tools');
+    await provider.fiber.dispose();
+    assert.equal(boot.ctx.tools.get(HIDDEN), undefined);
+    queueResponse({ toolCalls: [{ id: 'os-after-remove', name: HIDDEN, arguments: { text: 'guess' } }] });
+    queueResponse({ text: 'removed' });
+    await turn(handle, 'Try the removed tool.');
+    assert.equal(namesOf(store.requests[3]).includes(HIDDEN), false, '宿主注销后新请求无该声明');
     assert.equal(service.tracker.get('os-no-storage', HIDDEN), undefined);
-    assert.equal((await call(boot, handle, HIDDEN, 'os-after-unload', { text: 'guess' })).isError, true);
-    assert.equal(store.bodyCount('os-after-unload'), 0);
-  } finally { await handle?.dispose(); await boot.dispose(); }
+    assert.equal((await call(boot, handle, HIDDEN, 'os-direct-removed', { text: 'guess' })).isError, true);
+    assert.equal(store.bodyCount('os-after-remove'), 0);
+  } finally { await handle?.dispose(); await boot.closeServices(); boot.dispose(); }
 });
 
 test('OS3: 初始注入开关 volatile 更新不重挂载；新会话不 seed 关闭的名单', async () => {
