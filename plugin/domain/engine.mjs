@@ -3,8 +3,8 @@
 //
 // 与旧版的不同：没有 pending 操作、canonical 回执折叠、冻结 wire、epoch 与
 // advertised 账本。tool_load 校验通过后**立即**写入 selected（admission 由
-// adapter 的 store 持久化，掩码与执行门禁各自消费同一份事实）；tool_unload
-// 是公开的第四入口；resume 由 seedSelection 按名字+schemaDigest 回填。
+// adapter 的 store 持久化，掩码与执行门禁各自消费同一份事实）。已选项仅因宿主
+// 撤权、定义变化或会话结束而失效；resume 由 seedSelection 按名字+schemaDigest 回填。
 //
 // 保留：目录构建与刷新（身份指纹快路径）、eligibility 代次与候选 ref、
 // 分页游标、预算核算、技能交付、本地化文案、输入形状判定一套口径。
@@ -25,11 +25,11 @@ import { createRefStore } from './candidate-refs.mjs';
 import { createCursorStore, paginateNames, paginateCategories, projectState, fitStateWithinBudget } from './list.mjs';
 import { projectSkill, assertSkillBudget } from './skills.mjs';
 import {
-  validateListRequest, validateSearchRequest, validateLoadRequest, validateUnloadRequest,
+  validateListRequest, validateSearchRequest, validateLoadRequest,
   okEnvelope, errorEnvelope,
 } from './protocol.mjs';
 import { createText, domainText as text, withDomainText } from './locale.mjs';
-import { createState, invalidateTool, removeSelection } from './state.mjs';
+import { createState, invalidateTool } from './state.mjs';
 
 const MAX_SUMMARY_CODE_POINTS = 96;
 const jsonBytes = (value) => Buffer.byteLength(JSON.stringify(value), 'utf8');
@@ -71,12 +71,11 @@ function buildDiscoveryEngine(config, getText) {
   const frameworkNames = new Set(config.frameworkToolNames || []);
   /**
    * 常驻工具（alwaysVisible）：每轮都在声明里，无需 load 即视为已激活，
-   * 既不可 load 也不可 unload。
+   * 不作为按需选择项占用预算。
    */
   const alwaysNames = new Set(config.alwaysToolNames || []);
   /** 是否容错放正常驻工具的重复加载（默认开启以解除死锁冲突） */
   let tolerantLoadProtected = config.tolerantLoadProtected !== false;
-  const strictProtectedNames = new Set([...entryNames, ...frameworkNames]);
   let categoryConfig = config.categoryConfig;
 
   const t = (path) => text.t(path);
@@ -115,7 +114,7 @@ function buildDiscoveryEngine(config, getText) {
     if (!st) {
       st = createState(scope.sessionId);
       sessions.set(scope.sessionId, st);
-      // 不能覆盖既有锁：handleLoad/handleUnload 已先 lockFor 取得 L1 并在其上
+      // 不能覆盖既有锁：handleLoad 已先 lockFor 取得 L1 并在其上
       // 排队；此处重建 L2 会让 L1 上的排队者在取到锁后发现锁已换而被拒。
       if (!locks.has(scope.sessionId)) {
         locks.set(scope.sessionId, createMutex());
@@ -452,58 +451,6 @@ function buildDiscoveryEngine(config, getText) {
         schemaDelivery: 'native_tools_only',
       }, text.t(['nextAction', 'callNextRequest']));
       return { response, admitted };
-    },
-
-    // ---- tool_unload ----------------------------------------------------
-    /**
-     * 撤销 admitted 条目。只接受 names（admitted 名字，不需要 ref——
-     * 模型从 tool_list view:'loaded' 拿到的是名字）。
-     * @returns {{response:object, revoked:string[]|null}}
-     */
-    async handleUnload(raw, scope) {
-      const queuedLock = lockFor(scope.sessionId);
-      return queuedLock.run(() => {
-        try {
-          if (disposed) {
-            throw new DomainError('ENGINE_DISPOSED');
-          }
-          if (locks.get(scope.sessionId) !== queuedLock) {
-            throw new DomainError('STATE_NOT_READY');
-          }
-          const st = requireState(scope);
-          const req = validateUnloadRequest(raw);
-          // 整批事务（全有全无）：保护规则必须先对**整批名字**校验，再执行任何删除。
-          // 逐名"边删边校验"会先删掉前面的已选名字再抛错，返回 ok:false / revoked:null，
-          // 而 selected 已被删掉一部分 —— adapter 拿不到 revoked 就不会撤销 admission，
-          // 随后的单独 unload 该名字又变成空操作，撤销永远到不了 admission store。
-          for (const name of req.names) {
-            if (strictProtectedNames.has(name) || alwaysNames.has(name)) {
-              throw new DomainError('INVALID_ARGS', t(['detail', 'protectedNotUnloadable']));
-            }
-          }
-          // 未选中的名字保持幂等：不进 revoked，也算成功。
-          // name → toolId 反查一次建好（避免 names × selected 的 O(n·m) 嵌套扫）。
-          /** @type {Map<string, string>} */
-          const toolIdByName = new Map();
-          for (const [toolId, sel] of st.selected) toolIdByName.set(sel.name, toolId);
-          /** @type {Array<{toolId:string,name:string}>} */
-          const matches = [];
-          for (const name of req.names) {
-            const toolId = toolIdByName.get(name);
-            if (toolId !== undefined) matches.push({ toolId, name });
-          }
-          /** @type {string[]} */
-          const revoked = matches.map((m) => m.name);
-          for (const { toolId } of matches) removeSelection(st, toolId);
-          const response = okEnvelope('tool_unload', 'unload', {
-            unloaded: revoked,
-            takesEffect: 'next_request',
-          }, text.t(['nextAction', 'unloadNext']));
-          return { response, revoked };
-        } catch (e) {
-          return { response: failEnvelope('tool_unload', 'unload', e), revoked: null };
-        }
-      });
     },
 
     /**

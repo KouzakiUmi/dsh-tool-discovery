@@ -405,7 +405,7 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
     // （见 host-locale.mjs）。任何失败回落 en。
     //
     // locale 是 volatile：设置页可以在不重挂载插件的前提下改语言，所以这段被提取成可重做的
-    // applyLocale()。重做时要连带重建四个入口 definition —— 它们的 description 是
+    // applyLocale()。重做时要连带重建三个入口 definition —— 它们的 description 是
     // createEntryDefinitions 里**立即求值**的字符串，不重建就换不了语言。
     const localeOverrideOf = (raw) => {
       const value = raw !== null && typeof raw === 'object' && typeof raw.get === 'function' ? raw.get() : raw;
@@ -419,7 +419,7 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
       ...(await localeSourcesOf(ctx, override)), localeOverride: override, readFile: readLocaleFile, log,
     });
     const applyLocale = (next) => {
-      // 此激活的四个入口、会话 engine 和默认类别共用一份文案，不改其它 Loader。
+      // 此激活的三个入口、会话 engine 和默认类别共用一份文案，不改其它 Loader。
       text = createText(next);
       localizedDefaults = categoryDefaultsFor(text);
       log('activate:locale', { locale: next });
@@ -451,7 +451,7 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
       log,
     });
 
-    // ---- 2. 入口名冲突：四个名字任一在 global 或任一活动 scope 可见面已存在即拒绝 ----
+    // ---- 2. 入口名冲突：任一入口在 global 或活动 scope 可见面已存在即拒绝 ----
     const agents = ctx.get('agents');
     const liveAgents = agents === undefined || typeof agents.list !== 'function' ? [] : agents.list();
     const conflicts = registry.findEntryConflicts(liveAgents);
@@ -705,9 +705,9 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
         return { engine: runtime.engine, scope: runtime.scope, runtime };
       };
 
-      // ---- 4. 四个 typed definition ----
+      // ---- 4. 注册发现入口 ----
       /**
-       * 注册（或重建）四个入口 definition。
+       * 注册（或重建）三个入口 definition。
        *
        * 语言热改必须整组重建：description 在 createEntryDefinitions 内立即求值成字符串，
        * 不是 getter。重建是同步的（先 dispose 旧的再 register 新的），窗口极短，且只在
@@ -729,7 +729,6 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
           defineTool: resolved.defineTool,
           resolve: resolveRuntime,
           commitAdmissions: (runtime, rows) => lifecycle.commitAdmissions(runtime, rows),
-          revokeAdmissions: (runtime, names) => lifecycle.revokeAdmissions(runtime, names),
           trackOperation: operation => lifecycle.trackOperation(operation),
           text,
         })) {
@@ -804,7 +803,7 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
       // 声明里没有又无法换取"的死锁面。这里在事件到达时（早于下一个步骤）就重算，
       // 使下一步的 resolve / assemble / guard 读到同一状态。
       own(ctx.on('loader/volatile-update', () => {
-        // locale 热改需要重做文案绑定并**重建四个入口**（description 是立即求值的字符串），
+        // locale 热改需要重做文案绑定并**重建三个入口**（description 是立即求值的字符串），
         // 且探测 'auto' 时可能读宿主语言文件——所以这条路径是异步的。先比出目标 override，
         // 再在完成后统一重算各会话与设置页目录。
         const nextOverride = localeOverrideOf(liveConfig()?.locale ?? config.locale);
@@ -858,7 +857,7 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
         }
         reconcileRegistry();
       }));
-      // 首次发布目录：此时四个入口已注册，其余可见工具就是用户能勾选的集合。
+      // 首次发布目录：此时三个入口已注册，其余可见工具就是用户能勾选的集合。
       refreshToolChoices();
       log('activate:config-surface', {
         configSchema: configSchema !== undefined,

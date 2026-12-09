@@ -1,10 +1,9 @@
 // plugin/adapters/dsh/entries.mjs
-// 四个 typed definition：tool_list / tool_search / tool_load / tool_unload。
+// 三个 typed definition：tool_list / tool_search / tool_load。
 //
 //   * 各自**完整**的输入/输出 schema 与 output.render。
 //   * execute 只做接线：把宿主 exec 的 scope 交给 domain，返回协议外壳。
-//     load/unload 成功后由 adapter 把 admitted/revoked 提交给 admission
-//     store 与掩码（lifecycle.commitAdmissions / revokeAdmissions）。
+//     load 成功后由 lifecycle.commitAdmissions 提交给准入存储与掩码。
 //   * 失败一律返回标准错误外壳（ok:false + error.code）作为结果文本，
 //     不抛出——DSH 会把 execute 抛错渲染成 `Error: <message>` 非 JSON 文本，
 //     破坏协议外壳契约。
@@ -18,7 +17,6 @@ function envelopeJson(envelope) {
  * @param {{defineTool:Function,
  *          resolve:(exec:any)=>{engine:any,scope:any,runtime:any},
  *          commitAdmissions:(runtime:any, rows:any[])=>void,
- *          revokeAdmissions:(runtime:any, names:string[])=>void,
  *          text?:{t:(p:string[])=>string|undefined}}} deps
  */
 function definitionFor(deps, spec) {
@@ -49,11 +47,10 @@ function definitionFor(deps, spec) {
 }
 
 /**
- * 构造四个入口 definition。
+ * 构造三个入口 definition。
  * @param {{defineTool:Function,
  *          resolve:(exec:any)=>{engine:any,scope:any,runtime:any},
  *          commitAdmissions:(runtime:any, rows:any[])=>void,
- *          revokeAdmissions:(runtime:any, names:string[])=>void,
  *          text?:{t:(p:string[])=>string|undefined}}} deps
  */
 export function createEntryDefinitions(deps) {
@@ -66,15 +63,6 @@ export function createEntryDefinitions(deps) {
     const { response, admitted } = await engine.handleLoad(args, scope);
     if (response.ok === true && Array.isArray(admitted) && admitted.length > 0 && runtime) {
       deps.commitAdmissions(runtime, admitted);
-    }
-    return response;
-  };
-
-  const runUnload = async (engine, scope, args, runtime) => {
-    const { response, revoked } = await engine.handleUnload(args, scope);
-    if (response.ok === true && Array.isArray(revoked) && runtime) {
-      // 未 seed 的名字也必须记撤销墓碑，避免晚到的 durable seed 复活。
-      deps.revokeAdmissions(runtime, args.names);
     }
     return response;
   };
@@ -123,15 +111,6 @@ export function createEntryDefinitions(deps) {
         names: { type: 'array', description: load('names'), items: { type: 'string' } },
       },
       run: runLoad,
-    }),
-    definitionFor(deps, {
-      name: 'tool_unload',
-      operation: 'unload',
-      description: d('entry', 'tool_unload', 'description'),
-      parameters: {
-        names: { type: 'array', required: true, description: d('entry', 'tool_unload', 'names'), items: { type: 'string' } },
-      },
-      run: runUnload,
     }),
   ];
 }

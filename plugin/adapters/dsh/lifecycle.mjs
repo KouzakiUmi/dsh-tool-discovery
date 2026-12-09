@@ -9,9 +9,9 @@
 //   * runtime 目录（engine bindings）来自 **unrestricted view**（忽略本插件
 //     掩码）：被掩码的工具必须出现在 tool_list/tool_search 里。
 //   * selected 与 admission 的一致性由本层维护：tool_load 成功 → admit；
-//     tool_unload → revoke；invalidate（换版/撤权）→ prune admission 并重掩码。
+//     宿主定义消失、换版或撤权 → prune admission 并重掩码。
 //   * 掩码 reconcile 的触发点：agent/created（index 层调用 ensureMask）、
-//     tool_load/unload 之后、tools/change、agent/pre-step。本模块只做
+//     tool_load 之后、tools/change、agent/pre-step。本模块只做
 //     session 级事实，agent 级掩码在 mask.mjs。
 import { createDiscoveryEngine, createText, CORE_TOOL_NAMES, DomainError, PROTOCOL_VERSION } from '../../domain/index.mjs';
 import { resolveAlwaysVisible } from './config.mjs';
@@ -262,7 +262,7 @@ export function createLifecycle(deps) {
   }
 
   /**
-   * tool_unload / invalidate → 撤 admission + 重掩码。
+   * 宿主目录失效 → 撤 admission + 重掩码；不注册成模型可调用的操作。
    * @param {any} runtime
    * @param {string[]} names
    */

@@ -1,5 +1,5 @@
 // plugin/domain/protocol.mjs
-// 四个入口请求的**严格**校验 + 响应外壳。
+// 三个入口请求的**严格**校验 + 响应外壳。
 // 关键约束:未知字段一律 INVALID_ARGS;不接受 sessionId/agentId/provider/路径/自由技能名/代码。
 import { DEFAULT_BUDGETS, PROTOCOL_VERSION } from './constants.mjs';
 import { DomainError } from './errors.mjs';
@@ -169,20 +169,13 @@ export function normalizeCandidateRevision(revision) {
  * 故 ref 才是版本权威——工具在 ref 签发后变化仍会 STALE_CANDIDATE,不会被静默升级。
  * @param {unknown} raw
  * @param {Readonly<import('./index.mjs').BudgetConfigDTO>} [budgets]
- * @returns {{action:'load'|'unload', candidates?:Array<{ref:string,revision?:string}>, names?:string[], toolIds?:string[]}}
+ * @returns {{action:'load', candidates?:Array<{ref:string,revision?:string}>, names?:string[]}}
  */
 export function validateLoadRequest(raw, budgets = DEFAULT_BUDGETS) {
   const o = requireObjectRoot(raw);
-  assertOnlyKeys(o, ['action', 'candidates', 'names', 'toolIds']);
-  const action = o.action === undefined ? 'load' : o.action;
-  if (action !== 'load' && action !== 'unload') throw new DomainError('INVALID_ARGS', t(['detail', 'unknownAction']));
-
-  if (action === 'unload') {
-    // 撤销准入是独立的 tool_unload 入口，旧 action 只返回可纠正的参数错误。
-    throw new DomainError('INVALID_ARGS', t(['detail', 'modelUnloadDisabled']));
-  }
-
-  if (o.toolIds !== undefined) throw new DomainError('INVALID_ARGS', t(['detail', 'loadRejectsToolIds']));
+  assertOnlyKeys(o, ['action', 'candidates', 'names']);
+  // 只兼容旧请求里冗余的 action:'load'；其它动作一律拒绝，不改变会话选择。
+  if (o.action !== undefined && o.action !== 'load') throw new DomainError('INVALID_ARGS', t(['detail', 'unknownAction']));
   // 空数组不表达"提供了哪一条输入路径"：模型常留一个 `candidates: []` 占位再给 names，
   // 把空数组也算作已提供，互斥判定就会把合法调用判成 both，模型换个写法也逃不出同一个错。
   // 类型错误仍单独拦下——空数组只是没内容，字符串/对象才是不合法的字段类型。
@@ -248,25 +241,6 @@ export function validateLoadRequest(raw, budgets = DEFAULT_BUDGETS) {
     if (n.trim().length === 0) throw new DomainError('INVALID_ARGS', t(['detail', 'namesNotStrings']));
   }
   return { action: 'load', names: Array.from(new Set(names)) };
-}
-
-/**
- * 校验 tool_unload 请求：只要一个非空 names 数组（admitted 名字，无需 ref）。
- * @param {unknown} raw
- * @returns {{names:string[]}}
- */
-export function validateUnloadRequest(raw) {
-  const o = requireObjectRoot(raw);
-  assertOnlyKeys(o, ['names']);
-  if (!Array.isArray(o.names) || o.names.length === 0) {
-    throw new DomainError('INVALID_ARGS', t(['detail', 'unloadNeedsNames']));
-  }
-  for (const n of o.names) {
-    if (!isNonEmptyString(n) || n.trim().length === 0) {
-      throw new DomainError('INVALID_ARGS', t(['detail', 'namesNotStrings']));
-    }
-  }
-  return { names: Array.from(new Set(o.names)) };
 }
 
 /**

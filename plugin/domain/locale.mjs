@@ -23,9 +23,9 @@ export const SUPPORTED_LOCALES = Object.freeze(['en', 'zh']);
 export const DEFAULT_LOCALE = 'en';
 
 const MESSAGES = Object.freeze({
-  // ---- 四个入口的 description 与参数说明 ----
+  // ---- 三个入口的 description 与参数说明 ----
   // 入口的 description 由 adapters/dsh/entries.mjs 从本表读取，**不在那边硬编码**；
-  // 改动入口的行为边界（分页、候选集、批量、撤销准入、下一轮披露）时，在这里同步。
+  // 改动入口的行为边界（分页、候选集、批量、下一轮披露）时，在这里同步。
   entry: {
     tool_list: {
       description:
@@ -38,7 +38,6 @@ const MESSAGES = Object.freeze({
       candidateRef: 'Opaque candidate ref.',
       candidateRevision: 'Exact candidate revision (optional; inferred from ref if omitted).',
       namesPath: 'Exact native tool names (load path B). Mutually exclusive with candidates.',
-      toolIdsUnload: 'Selected tool ids to unload (action "unload" only).',
       nextAction_categories: 'Pick a category, then call tool_list again with that category.',
       nextAction_available: 'Call tool_load with the exact names you want, or tool_search to narrow by purpose.',
       nextAction_loaded: 'These tools are already active in this session; call them directly.',
@@ -56,17 +55,10 @@ const MESSAGES = Object.freeze({
     },
     tool_load: {
       description:
-        'Explicitly select tools by exact native name, or by candidate ref from tool_search — the candidate revision is optional and inferred from the version that ref is bound to. Prefer loading all tools needed for the task in a single batch to maximize cache reuse. Loaded tools stay admitted until tool_unload or the session ends. Takes effect on the NEXT request — it never executes a target tool.',
+        'Load tools by exact native name or by candidate ref from tool_search. The revision is optional and defaults to the version bound to the ref. You can load several tools in one request. Their schemas appear on the NEXT request; loading never executes them. A tool stays selected in this session while its definition remains available and unchanged.',
       names: 'Exact native tool names to load. Mutually exclusive with candidates.',
       candidates: 'Candidates chosen by ref, as returned by tool_search. revision is optional; it defaults to the version bound to the ref. Mutually exclusive with names.',
       nextAction_loaded: 'You will see the tool schemas in the next request; call the tools then.',
-      nextAction_unloaded: 'The next request will drop these tools.',
-    },
-    tool_unload: {
-      description:
-        'Unload tools admitted earlier this session: they leave the next request\'s tool declarations and cannot be called until loaded again. Pass names from tool_list view:"loaded". Takes effect on the NEXT request.',
-      names: 'Exact native tool names to unload, as reported by tool_list in the "loaded" view.',
-      nextAction_unloaded: 'The next request will drop these tools.',
     },
   },
 
@@ -80,10 +72,10 @@ const MESSAGES = Object.freeze({
     CANDIDATE_UNAVAILABLE: 'That candidate reference has expired; search again or select by name.',
     STALE_CANDIDATE: 'The candidate definition changed; search again or select the current name.',
     SELECTION_CHANGED: 'The current definition changed during validation; select again.',
-    COMPACTION_REQUIRED: 'This name already has a different frozen definition in this cache epoch. Wait for a successful context compaction by the user or DSH, then load again. Retrying or searching again cannot replace the frozen definition.',
-    BUDGET_EXCEEDED: 'Reduce the request size or review the configured limits. If the active tool limit is full, use tool_unload for tools you no longer need.',
+    COMPACTION_REQUIRED: 'The recorded definition is no longer current.',
+    BUDGET_EXCEEDED: 'Reduce the request size or review the configured limits.',
     STATE_NOT_READY: 'Session state is not ready yet.',
-    TOOL_EPOCH_UPDATED: 'Context compaction updated the tool epoch. Please resend or retry this message.',
+    TOOL_EPOCH_UPDATED: 'The tool declarations have changed. Retry with the current declarations.',
     TOOL_NOT_LOADED: 'This tool was not explicitly loaded in this session.',
     TOOL_NOT_ADVERTISED: 'This tool is not disclosed in the current request.',
     INCOMPATIBLE_PRESENTATION: 'The current presentation mode is not supported.',
@@ -151,9 +143,6 @@ const MESSAGES = Object.freeze({
     activationDisposed: 'Tool discovery activation was disposed; this in-flight request was stopped. Retry the request.',
     operationIdRequired: 'operationId must be supplied by the host.',
     protectedNotLoadable: 'Entry and always-visible tools cannot be loaded.',
-    protectedNotUnloadable: 'Entry and always-visible tools cannot be unloaded.',
-    modelUnloadDisabled: 'To unload tools, call tool_unload with their exact names, not tool_load with an unload action.',
-    unloadNeedsNames: 'tool_unload requires a non-empty names array.',
     candidateRevisionConflict: 'Two candidates for the same tool carry conflicting revisions.',
     nothingToLoad: 'Nothing matched the load request.',
     duplicateRefConflict: 'The same ref was given conflicting revisions.',
@@ -172,12 +161,7 @@ const MESSAGES = Object.freeze({
     categoryRequired: 'category is required.',
     queryRequired: 'query is required.',
     queryOverMax: 'query exceeds the length limit.',
-    unknownAction: 'Unknown action.',
-    unloadRejectsCandidates: 'unload does not accept candidates or names.',
-    unloadNeedsToolIds: 'unload requires a non-empty toolIds array.',
-    toolIdsNotStrings: 'toolIds must contain strings.',
-    unloadOverActiveLimit: 'The unload count exceeds the active limit.',
-    loadRejectsToolIds: 'load does not accept toolIds.',
+    unknownAction: 'This action is not supported. Existing tool selections are unchanged.',
     candidatesNamesExclusive: 'Provide exactly one of candidates or names (an empty array counts as absent).',
     loadNeedsOne: 'load requires candidates or names.',
     candidatesNotArray: 'candidates must be an array.',
@@ -205,7 +189,6 @@ const MESSAGES = Object.freeze({
     pickCandidateThenLoad: 'If loaded=true, use the tool only when its schema is already visible; otherwise wait for the next request. Load other chosen refs in one batch (revision optional).',
     rewriteOrBrowse: 'Rewrite the query, or browse names with tool_list.',
     callNextRequest: 'Once you see the tool schema next request, call the tool.',
-    unloadNext: 'Use tool_load before using any unloaded tool again.',
   },
 
   // ---- 类别卡片标题与摘要 ----
@@ -237,7 +220,6 @@ const MESSAGES_ZH = Object.freeze({
       candidateRef: '不透明的候选 ref。',
       candidateRevision: '候选的精确 revision（可选，缺省由 ref 推导）。',
       namesPath: '精确原生工具名称（加载路径 B）。与 candidates 互斥。',
-      toolIdsUnload: '要卸载的已选工具 id（仅 action="unload"）。',
       nextAction_categories: '选一个类别，再用该类别调用 tool_list。',
       nextAction_available: '用精确名称调用 tool_load，或用 tool_search 按用途缩小范围。',
       nextAction_loaded: '这些工具已在本会话激活，直接调用即可。',
@@ -253,16 +235,10 @@ const MESSAGES_ZH = Object.freeze({
       nextAction_empty: '改写 query，或用 tool_list 浏览名称。',
     },
     tool_load: {
-      description: '按精确原生名称、或用 tool_search 给出的候选 ref 显式选择工具——候选 revision 可选，缺省由该 ref 绑定的版本推导。建议一次性批量加载当前任务所需的全部工具以最大化复用提示词缓存。已加载的工具保持准入，直到 tool_unload 或会话结束。在**下一次请求**生效——它从不执行目标工具。',
+      description: '按精确原生名称或 tool_search 给出的候选 ref 加载工具。revision 可省略，默认取 ref 绑定的版本。一次可以加载多个工具，其 schema 从下一次请求起出现；加载不会执行工具。只要定义仍可用且未改变，工具就会在本会话中保持选中。',
       names: '要加载的精确原生工具名称。与 candidates 互斥。',
       candidates: '由 tool_search 返回的 ref 选出的候选；revision 可选，缺省取 ref 绑定的版本。与 names 互斥。',
       nextAction_loaded: '下一次请求你会看到这些工具的 schema，届时再调用。',
-      nextAction_unloaded: '下一次请求将移除这些工具。',
-    },
-    tool_unload: {
-      description: '卸载本会话此前准入的工具：它们从下一次请求的工具声明中消失，重新 tool_load 之前不可调用。名称取自 tool_list 的 "loaded" 视图。在**下一次请求**生效。',
-      names: '要卸载的精确原生工具名称，由 tool_list 的 "loaded" 视图给出。',
-      nextAction_unloaded: '下一次请求将移除这些工具。',
     },
   },
   error: {
@@ -274,10 +250,10 @@ const MESSAGES_ZH = Object.freeze({
     CANDIDATE_UNAVAILABLE: '候选引用已失效，请重新检索或按名称选择。',
     STALE_CANDIDATE: '候选定义已变化，请重新检索或显式选择当前名称。',
     SELECTION_CHANGED: '验证期间当前定义已变更，请重新选择。',
-    COMPACTION_REQUIRED: '本缓存周期内，该名称已冻结披露过不同定义。请等待用户或 DSH 成功压缩上下文后再加载；重试或重新搜索不能替换冻结定义。',
-    BUDGET_EXCEEDED: '请缩小本次请求或检查已配置的预算上限。如果已用满活跃工具配额，可用 tool_unload 卸载不再需要的工具。',
+    COMPACTION_REQUIRED: '记录中的工具定义不再是当前版本。',
+    BUDGET_EXCEEDED: '请缩小本次请求或检查已配置的预算上限。',
     STATE_NOT_READY: '会话状态尚未就绪。',
-    TOOL_EPOCH_UPDATED: '工具周期因上下文压缩已更新，请重新发送或重试本条消息即可。',
+    TOOL_EPOCH_UPDATED: '工具声明已更新，请根据当前声明重试。',
     TOOL_NOT_LOADED: '该工具未在当前会话中显式加载。',
     TOOL_NOT_ADVERTISED: '该工具未在当前请求中披露。',
     INCOMPATIBLE_PRESENTATION: '当前展示模式不受支持。',
@@ -334,9 +310,6 @@ const MESSAGES_ZH = Object.freeze({
     activationDisposed: '工具发现插件已卸载；本次在途请求已停止，请重新发起请求。',
     operationIdRequired: 'operationId 必须由宿主提供。',
     protectedNotLoadable: '入口与常驻工具不可被加载。',
-    protectedNotUnloadable: '入口与常驻工具不可被卸载。',
-    modelUnloadDisabled: '要卸载工具，请按精确名称调用 tool_unload，而不是给 tool_load 传入 unload 操作。',
-    unloadNeedsNames: 'tool_unload 需要非空的 names 数组。',
     candidateRevisionConflict: '同一工具的候选 revision 冲突。',
     nothingToLoad: '没有可加载的项。',
     duplicateRefConflict: '重复 ref 的 revision 冲突。',
@@ -355,12 +328,7 @@ const MESSAGES_ZH = Object.freeze({
     categoryRequired: 'category 必填。',
     queryRequired: 'query 必填。',
     queryOverMax: 'query 超出长度上限。',
-    unknownAction: '未知 action。',
-    unloadRejectsCandidates: 'unload 不接受 candidates/names。',
-    unloadNeedsToolIds: 'unload 需要非空 toolIds。',
-    toolIdsNotStrings: 'toolIds 必须是字符串。',
-    unloadOverActiveLimit: 'unload 数量超过活跃上限。',
-    loadRejectsToolIds: 'load 不接受 toolIds。',
+    unknownAction: '不支持该操作。已选工具保持不变。',
     candidatesNamesExclusive: 'candidates 与 names 必须且只能提供一项（空数组视为未提供）。',
     loadNeedsOne: 'load 需要 candidates 或 names 之一。',
     candidatesNotArray: 'candidates 必须是数组。',
@@ -384,7 +352,6 @@ const MESSAGES_ZH = Object.freeze({
     pickCandidateThenLoad: 'loaded=true 时，当前工具表已出现其 schema 才可直接调用，否则等下一轮；无需重复加载。其它选定候选按 ref 批量加载（revision 可省略）。',
     rewriteOrBrowse: '改写 query，或用 tool_list 浏览名称。',
     callNextRequest: '下一轮看到工具 schema 后，再调用原工具。',
-    unloadNext: '再次使用已卸载的工具前，请先用 tool_load 重新加载。',
   },
   categories: {
     files: { title: '文件', summary: '定位、读取、检索并修改工作区文件。' },
@@ -461,7 +428,7 @@ export function createText (locale) {
   };
 }
 
-// 一次请求（含排队的 load/unload）只使用一份不可变语言快照。校验器保留已有签名；
+// 一次请求（含排队的 load）只使用一份不可变语言快照。校验器保留已有签名；
 // 并行的另一条调用、另一 Loader 的热改都不会改变本次回执的错误文案或字节度量。
 const requestText = new AsyncLocalStorage()
 let defaultText = createText(DEFAULT_LOCALE)

@@ -11,7 +11,7 @@ import { bootAdapterComposition, executeToolCall, liveConfigOf } from './harness
 import { createText } from '../../domain/index.mjs';
 import { dshModule } from '../../contracts/install-resolver.mjs';
 
-const ENTRIES = ['tool_list', 'tool_load', 'tool_search', 'tool_unload'];
+const ENTRIES = ['tool_list', 'tool_load', 'tool_search'];
 const HIDDEN = 'fixture_hidden_inherited';
 const OWN = 'fixture_hidden_scope';
 const fixture = new URL('./fixtures/preset-tool.mjs', import.meta.url).href;
@@ -171,7 +171,7 @@ test('VC4: gateOwnScopeTools 热改后新建 runtime 采用新值（此前读 ap
   }
 });
 
-test('VC5: 已有会话热切语言：四入口、默认类别、回执与校验同切，已准入工具不丢失', async () => {
+test('VC5: 已有会话热切语言：三入口、默认类别、回执与校验同切，已准入工具不丢失', async () => {
   const host = await boot({ locale: 'en', disabledPresets: [] });
   let handle, later;
   try {
@@ -188,6 +188,8 @@ test('VC5: 已有会话热切语言：四入口、默认类别、回执与校验
       for (const name of ENTRIES) {
         assert.equal(host.ctx.tools.get(name).description, text.t(['entry', name, 'description']), name);
       }
+      assert.equal(host.ctx.tools.get('tool_unload'), undefined, '不能因重建入口复活旧能力');
+      assert.equal(host.ctx.tools.get('tool_load').parameters.action, undefined);
     };
     const checkList = async (owner, id, text, other = text.category('other')) => {
       const listed = await invoke(owner, 'tool_list', id, {});
@@ -212,6 +214,10 @@ test('VC5: 已有会话热切语言：四入口、默认类别、回执与校验
     const loaded = await invoke(handle, 'tool_list', 'vc5-loaded', { category: 'all', view: 'loaded' });
     assert.deepEqual(loaded.data.names, [HIDDEN]);
     assert.equal(loaded.nextAction, zh.t(['nextAction', 'loadedMeansSelected']));
+    const legacy = await invoke(handle, 'tool_load', 'vc5-legacy-action', { action: 'unload', names: [HIDDEN] });
+    assert.equal(legacy.error.code, 'INVALID_ARGS');
+    assert.equal(legacy.error.message, zh.t(['detail', 'unknownAction']));
+    assert.deepEqual(service.tracker.get('vc5', HIDDEN), admission, '旧 action 通过实际派发也不能撤权');
     const unavailable = await invoke(handle, 'tool_load', 'vc5-error', { names: ['does_not_exist'] });
     assert.equal(unavailable.error.code, 'TOOL_UNAVAILABLE');
     assert.equal(unavailable.error.message, zh.t(['error', 'TOOL_UNAVAILABLE']));
@@ -223,10 +229,10 @@ test('VC5: 已有会话热切语言：四入口、默认类别、回执与校验
     await checkList(handle, 'vc5-list-custom', en, custom);
     later = await create(host, 'vc5-later');
     await checkList(later, 'vc5-new-custom', en, custom);
-    const unload = await invoke(handle, 'tool_unload', 'vc5-unload', { names: [HIDDEN] });
-    assert.deepEqual(unload.data.unloaded, [HIDDEN]);
-    assert.equal(unload.nextAction, en.t(['nextAction', 'unloadNext']));
-    assert.equal(service.tracker.get('vc5', HIDDEN), undefined);
+    const retained = await invoke(handle, 'tool_list', 'vc5-still-loaded', { category: 'all', view: 'loaded' });
+    assert.deepEqual(retained.data.names, [HIDDEN]);
+    assert.equal(retained.nextAction, en.t(['nextAction', 'loadedMeansSelected']));
+    assert.deepEqual(service.tracker.get('vc5', HIDDEN), admission);
   } finally {
     await later?.dispose();
     await handle?.dispose();

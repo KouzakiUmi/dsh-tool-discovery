@@ -52,7 +52,7 @@ test('已有 engine 热切后 list/search 按新语言的完整外壳计费；�
   assert.equal(enFailure.response.error.message, createText('en').t(['detail', 'loadNeedsOne']));
 });
 
-test('双语 load/unload 的成功、拒绝与预算回执均指向实际支持的动作', async (t) => {
+test('双语 load、超限、旧 action 拒绝仍保留选择，不把模型引向已删除的操作', async (t) => {
   const previous = domainText.locale;
   t.after(() => setDomainLocale(previous));
   for (const locale of ['en', 'zh']) {
@@ -64,38 +64,28 @@ test('双语 load/unload 的成功、拒绝与预算回执均指向实际支持�
     const tooMany = await engine.handleLoad({ names: ['grep'] }, SCOPE_A);
     assert.equal(tooMany.response.error.code, 'BUDGET_EXCEEDED');
     assert.equal(tooMany.response.error.message, text.t(['detail', 'activeToolCount']));
-    assert.doesNotMatch(errorCodes(locale).BUDGET_EXCEEDED.message, /compact|压缩/i);
+    assert.equal(tooMany.response.error.recovery, 'reduce_request_or_review_limits');
+    assert.doesNotMatch(errorCodes(locale).BUDGET_EXCEEDED.message, /unload|卸载|compact|压缩/i);
 
     const oldRoute = await engine.handleLoad({ action: 'unload', names: ['glob'] }, SCOPE_A);
     assert.equal(oldRoute.response.error.code, 'INVALID_ARGS');
-    assert.match(oldRoute.response.error.message, /tool_unload/);
-    assert.doesNotMatch(oldRoute.response.error.message, /compact|压缩/i);
-    for (const args of [{}, { names: [] }]) {
-      const empty = await engine.handleUnload(args, SCOPE_A);
-      assert.equal(empty.response.error.code, 'INVALID_ARGS');
-      assert.equal(empty.response.error.message, text.t(['detail', 'unloadNeedsNames']));
-      assert.match(empty.response.error.message, /names/);
-      assert.doesNotMatch(empty.response.error.message, /candidates/);
-    }
-    const denied = await engine.handleUnload({ names: ['glob', 'tool_list'] }, SCOPE_A);
-    assert.equal(denied.response.error.code, 'INVALID_ARGS');
-    assert.equal(denied.response.error.message, text.t(['detail', 'protectedNotUnloadable']));
-    assert.equal(engine.getState(SCOPE_A).selected.size, 1, '被拒后已选择的仍保留');
-    const unloaded = await engine.handleUnload({ names: ['glob'] }, SCOPE_A);
-    assert.deepEqual(unloaded.response.data.unloaded, ['glob']);
-    assert.equal(unloaded.response.nextAction, text.t(['nextAction', 'unloadNext']));
-    assert.notEqual(unloaded.response.nextAction, load.response.nextAction);
-    assert.match(unloaded.response.nextAction, /tool_load/);
-    assert.equal((await engine.handleLoad({ names: ['grep'] }, SCOPE_A)).response.ok, true);
+    assert.equal(oldRoute.response.error.message, text.t(['detail', 'unknownAction']));
+    assert.doesNotMatch(oldRoute.response.error.message, /unload|卸载|compact|压缩/i);
+    assert.equal(engine.handleUnload, undefined, '领域引擎也不再提供旧入口的处理器');
+    assert.deepEqual(engine.handleList({ view: 'loaded', category: 'all' }, SCOPE_A).data.names, ['glob']);
+    const unchanged = await engine.handleLoad({ names: ['grep'] }, SCOPE_A);
+    assert.equal(unchanged.response.error.code, 'BUDGET_EXCEEDED', '被拒的旧动作不能释放配额');
   }
 });
 
-test('四入口的未知 resolve 异常只返回本激活的通用文案，不泄漏原始异常', async () => {
+test('仅有三个入口，未知 resolve 异常只返回本激活的通用文案，不泄漏原始异常', async () => {
   for (const locale of ['zh', 'en']) {
     const text = createText(locale);
     const entries = createEntryDefinitions({
       defineTool: spec => spec, text, resolve: () => { throw Error('not for the model'); },
     });
+    assert.deepEqual(entries.map(e => e.name), ['tool_list', 'tool_search', 'tool_load']);
+    assert.doesNotMatch(JSON.stringify(entries), /unload|卸载|compact|压缩/i);
     for (const entry of entries) {
       const { error } = JSON.parse(await entry.execute({}, {}));
       assert.equal(error.code, 'INCOMPATIBLE_COMPOSITION');
