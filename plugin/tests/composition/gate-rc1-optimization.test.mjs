@@ -42,7 +42,7 @@ test('rc.1 optimization: failed mixed unload preserves state; legal retry revoke
   assert.equal(result.isError, true);
 });
 
-test('rc.1 optimization: final unload deletes real durable snapshot, same-process resume stays revoked', async t => {
+test('rc.1 optimization: final unload deletes the durable snapshot; a new tracker seeds no admission', async t => {
   const boot = await setup(t), agent = await agentFor(t, boot, 'opt-revoke-durable');
   const name = 'fixture_hidden_inherited', service = boot.ctx.get('progressiveDiscovery');
   await entry(boot, agent, 'tool_load', [name]); await service.tracker.drain();
@@ -56,17 +56,31 @@ test('rc.1 optimization: final unload deletes real durable snapshot, same-proces
 
 test('rc.1 optimization: disposed session resumes admission in same activation', async t => {
   const boot = await setup(t);
-  const handle = await boot.ctx.agents.create({ sessionId: 'opt-resume', agentOptions: { provider: 'fixture-mock', model: 'fixture-model' }, meta: { cwd: boot.tmpRoot } });
+  const sessionId = 'opt-resume', agentOptions = { provider: 'fixture-mock', model: 'fixture-model' };
+  const handle = await boot.ctx.agents.create({ sessionId, agentOptions, meta: { cwd: boot.tmpRoot } });
   t.after(() => handle.dispose());
   const first = handle.agent;
   const name = 'fixture_hidden_inherited', service = boot.ctx.get('progressiveDiscovery');
-  await entry(boot, first, 'tool_load', [name]); await service.tracker.drain();
+  queueResponse({ toolCalls: [call('load-before-resume', 'tool_load', { names: [name] })] });
+  queueResponse({ text: 'Loaded before resume.' });
+  await turn(first, 'Load the hidden tool before closing this session.');
+  assert.equal(payloadFor(first, 'load-before-resume').ok, true);
+  const history = structuredClone(first.session.snapshotEvents());
+  await service.tracker.drain();
+  assert.ok(service.tracker.get(sessionId, name));
   await handle.dispose();
-  assert.equal(service.sessions.has(first.session.id), false);
-  const resumed = await agentFor(t, boot, first.session.id);
-  assert.ok(service.tracker.get(resumed.session.id, name));
+  assert.equal(service.sessions.has(sessionId), false);
+  assert.equal(service.tracker.get(sessionId, name), undefined);
+
+  const reopened = await boot.ctx.agents.resume({ resumeSessionId: sessionId, agentOptions });
+  t.after(() => reopened.dispose());
+  const resumed = reopened.agent;
+  assert.equal(resumed.session.id, sessionId);
+  assert.deepEqual(resumed.session.snapshotEvents().slice(0, history.length), history);
+  assert.ok(service.tracker.get(sessionId, name));
   const result = await executeToolCall(boot.ctx, { agent: resumed, name, arguments: { text: 'yes' }, callId: 'resume-use', signal: new AbortController().signal });
   assert.equal(result.isError, false);
+  assert.equal(store.bodyCount('resume-use'), 1);
 });
 
 test('rc.1 optimization: volatile removal syncs engine, mask and guard before reload', async t => {
@@ -98,7 +112,7 @@ test('rc.1 optimization: disabled initial injection also gates own core-name too
   assert.equal(loaded.isError, false); assert.equal(executions, 1);
 });
 
-test('rc.1 optimization: late real storage attach cannot resurrect an unloaded name', async t => {
+test('rc.1 optimization: a late storage provider cannot resurrect an unloaded name', async t => {
   const boot = await setup(t, { omitStorage: true });
   const agent = await agentFor(t, boot, 'opt-late-revoke');
   const service = boot.ctx.get('progressiveDiscovery'), name = 'fixture_hidden_inherited';
