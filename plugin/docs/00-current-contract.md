@@ -1,6 +1,6 @@
 # 00 · 当前实现契约
 
-> 更新日期：2026-12-02。依据 manifest `0.7.3` 的工作树源码：本版起**只支持 DSH Core 0.2.2-rc.1+**，旧宿主投影路径（逐字冻结 wire、canonical 回执、缓存周期、可信周期记录、PTC 兼容开关、内置描述精简）整体移除。
+> 更新日期：2026-12-10。依据 manifest `0.7.3` 的工作树源码：**只支持 DSH Core 0.2.2-rc.1+**，旧宿主投影路径（逐字冻结 wire、canonical 回执、缓存周期、可信周期记录、PTC 兼容开关、内置描述精简）已移除。
 > 本文是现行行为入口，不是发布、安装或完整产品验收声明。
 > 重设计规格见 [14-rc1-redesign](<14-rc1-redesign.md>)；[02 历史冻结协议](<02-protocol-and-data-model.md>)保留了早期设计和历次 delta，其中旧默认值、展示模式、冻结承诺不能直接当作当前行为。
 
@@ -8,8 +8,8 @@
 
 本插件不执行工具代理，也不建立第二个工具注册表。它通过宿主 agent 级 `restrict` 掩码控制披露，在执行链上增加准入门禁；宿主审批、沙箱、原生可见性和派发仍然有效。
 
-- 首轮携带四个固定入口、有界类别导航，以及初始集合的完整 schema——初始集合不是"只有四个入口"。
-- **准入（admission）是披露与执行的唯一共同事实源**：`tool_load` 成功后该名从**下一请求**起出现在声明里，并可执行；`tool_unload` 使其从下一请求起消失且不可执行。同一次 toolSet 已定型，load 当步不可调；own-scope 虽已披露，也由绑定 toolSet 的准入快照拒绝同响应新 load 的调用。
+- 原生模式首轮保留四个发现入口与初始工具；类别卡是 `tool_list {}` 的分页结果，不会把每个分类的文案预先加进首轮提示。宿主当前 scope 自注册工具及历史声明的例外见下文。
+- **准入（admission）是按需披露与执行的共同事实源**：`tool_load` 后新工具下一步可用；`tool_unload` 立即撤销执行权，下一步不再主动声明。已发出的声明不能改写。own-scope 虽可能已经披露，也由绑定 toolSet 的准入快照拒绝同响应新 load 的调用。
 - Native 与 PTC 共用工具贡献层的掩码。0.2.2 通过 `view()` 读取可见定义，0.2.3-alpha.3 从注册表读取；Native 将获准的贡献作为直接工具，TypeScript PTC 将其作为 `run_code` SDK 绑定。Alpha 3 的准入快照使用宿主的 `toolStep`，旧宿主仍使用 `toolSet`。
 - 一个会话按 agent 建 runtime；runtime 在宿主 await 的 `agent/created` 内同步建立（含目录快照与初始掩码）。不承诺同会话多 agent 并发隔离，也不承诺无停顿热替换的原子派发绑定。
 - admission 在 `storageDomain` 服务可用时持久化（best-effort）：服务缺席、打不开或读写失败退化为纯内存，不阻断会话。resume 按 `schemaDigest` 与当前目录逐名对齐，不符的 durable 行丢弃、不落 selected。
@@ -32,7 +32,7 @@
 
 - 掩码 allow-list = 四个入口 + `frameworkRetained` + alwaysVisible（手动/preset/自证合并）+ admitted 名，再经 `restrictableNames` 过滤。更换掩码先安装新限制再解除旧限制。
 - 停用场景改用 `deny`：`restrict({ deny: 四个入口 })` 只移除入口，不枚举 allow，因此之后注册的全局工具不会被误遮；入口不在可遮面（同为 scope 覆盖等边角）时不装掩码。
-- **`loader/volatile-update` 是 volatile 配置的同步点**：`alwaysVisible`、`initialToolsEnabled`、`alwaysAllowPresetTools`、`gateOwnScopeTools`、`disabledPresets`、`tolerantLoadProtected`、`respectAlwaysVisible`、`budgets`、`locale`、`categoryConfig` 都可运行中热改（`locale` 还会重建四个入口 definition，因为它们的 description 是立即求值的字符串）。`frameworkRetained` 保持非 volatile（改了要重载），面板经 volatile 节点的 meta 通道只读展示。
+- **`loader/volatile-update` 是保存后的同步点**：常驻名单、已停用 preset、重复 load 策略、语言、分类和按次预算可在已有会话采用。`gateOwnScopeTools` 与两个 TTL 虽可保存，不会改变已创建的运行时；`frameworkRetained` 是非 volatile 的只读部署配置。
 - `restrictableNames` 只含 global 与父 scope 注册；**agent 当前 scope 自己注册的工具遮不住**，可能直接披露——其执行由 `gateOwnScopeTools`（默认 true）门禁兜底：目录内仍要 admission，目录外名字放行（宿主语义兜底）。
 - 本插件掩码切换引起的 `tools/change` 按注册表指纹跳过，不触发全量重算；第三方注册在同一 microtask 内对齐。
 - 目录从忽略本插件掩码的可见面构建：被遮的工具必须能被 `tool_list`/`tool_search` 发现，preset 名单也不被自己的掩码吃掉。
@@ -70,10 +70,10 @@
 
 | 请求 | 行为 |
 |---|---|
-| `{"names":[...]}` | 按当前 scope 可见目录精确选名；未注册名称按 `NAME_NOT_FOUND` 拒绝，不静默忽略 |
-| `{"candidates":[{"ref":"c_…","revision":"…"}]}` | 按 `tool_search` 返回的候选卡选 ref；`revision` 可省略，省略时按当前目录版本加载 |
+| `{"names":[...]}` | 按当前 scope 可见目录精确选名；不可解析的名字按 `TOOL_UNAVAILABLE` 拒绝，不静默忽略 |
+| `{"candidates":[{"ref":"c_…","revision":"…"}]}` | 按 `tool_search` 返回的候选卡选 ref；省略 `revision` 时仍使用该 ref 绑定的版本 |
 
-混用两条路径按 `INVALID_ARGS` 拒绝。候选 `ref` 绑定会话与目录资格代次：注册表变动使旧 ref 立即失效，须重新搜索；`revision` 给出时必须与当前目录条目完全一致，不一致按 `NAME_CONFLICT` 拒绝，不做降级猜测。
+混用两条路径按 `INVALID_ARGS` 拒绝。候选 `ref` 绑定会话与目录资格代次；资格变化、过期或会话不符会返回 `CANDIDATE_UNAVAILABLE`。仍有效的 ref 所断言的版本与当前条目不一致则返回 `STALE_CANDIDATE`，不做降级猜测。
 
 `tool_load` 成功后立即写 `selected` 并 admit：该名从**下一请求**起披露并可执行。重复 load 已 admitted 且同版本的名字返回成功但不重复回灌技能（省上下文）。加载被 alwaysVisible 覆盖的"受保护"名字在 `tolerantLoadProtected=true`（默认）时按成功处理，显式关闭时拒绝。
 
@@ -108,5 +108,7 @@
 
 ## 6. 配置兼容
 
+- DSH 设置只列当前适配器能执行的预算。旧首轮估值 `initialSchemaTargetTokens`、`maxInitialBytes` 兼容读取；`maxSkillBytesPerLoad` 对提供技能卡的独立领域调用仍有效。未知预算键仍拒绝。`maxInitialCategories` 限制 `tool_list` 分类页，`maxActiveTools` 限制按需选择项，两者不是首轮请求预算。
+- 超限不产生部分选择。`BUDGET_EXCEEDED` 的 `recovery` 为 `reduce_request_or_review_limits`；过大的批次可拆小，活跃数已满时可卸载不再需要的工具或调整配置。压缩不清空会话准入。两个 TTL 在建立运行时时固定，修改不会缩短既有会话中引用与游标的寿命。
 - 仍有效：`alwaysVisible`、`initialToolsEnabled`、`alwaysAllowPresetTools`、`respectAlwaysVisible`、`tolerantLoadProtected`、`gateOwnScopeTools`、`disabledPresets`、`frameworkRetained`、`budgets`、`locale`、`categoryConfig`。除 `frameworkRetained` 外全部是 volatile（运行中热改，见 §2）；`validateConfig` 必须解包它们的 `{get()}` 引用——宿主在 apply 前已按 schema 解析过配置。`alwaysVisible`、`initialToolsEnabled`、`alwaysAllowPresetTools`、`disabledPresets` 在后续请求 reconcile 时同步到 engine/mask/guard；已有按需 admission 不因常驻配置变更而隐式撤销。`gateOwnScopeTools` 在 runtime 建立时采用。
 - 已移除（不再出现在 Config schema、validateConfig 返回值或设置页）：`ptcCompatibility`、`compactBuiltinToolDescriptions`、`compactBuiltinToolOverrides`、`requireTrustedEpoch`、`requireTrustedEpochForSubagents`、`allowMissingSessionQuery`。旧 profile 里的同名键由宿主 schemastery 的非严格合并原样带过，不报错也不生效，无需迁移。

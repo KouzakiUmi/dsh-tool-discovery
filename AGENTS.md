@@ -20,7 +20,7 @@
 
 ## 宿主版本兼容
 
-只支持 DSH Core `0.2.2-rc.1` 及以上（`engines.dsh >=0.2.2-rc.1`，`dshReleases` 中 rc.1 与 `0.2.3-alpha.3` 为 `compatible`，更旧版 `incompatible`）。不再有旧宿主分支：
+只支持 DSH Core `0.2.2-rc.1` 及以上（`engines.dsh >=0.2.2-rc.1`，`dshReleases` 中 rc.1 与 `0.2.3-alpha.3` 为 `compatible`，更旧版 `incompatible`）。不恢复 rc.1 以前的投影层；保留受支持版本之间的 registry 与会话服务适配：
 
 - 掩码用宿主公开的 `agent.ctx.tools.restrict({allow})`（停用场景改为 `{deny}`）；目录与 preset 判定用 `viewWithoutRestriction`（忽略本插件 filters）得到的可见面——被遮的工具必须能被发现，preset 名单也不能被自己的掩码吃掉。
 - `agent/created`（宿主 await）内同步建 runtime + 装初始掩码；`agent/pre-step` 兜底 reconcile；`tools/change` 用注册表指纹（忽略自有掩码）跳过自反馈环，重入的第三方注册经 microtask 对齐。

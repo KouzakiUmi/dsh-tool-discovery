@@ -113,8 +113,8 @@ retired behavior. Documentation changes do not sign off a security boundary or a
 ## Scope discipline
 
 This repository has no build step. It declares exactly **one** runtime `dependencies` entry —
-`zod` (`^4.4.3`), because the host's `@deepseek-ai/dsh-storage-domain` takes the trusted-epoch
-record schema as a zod schema. That entry is resolved by the consuming package manager like any
+`zod` (`^4.4.3`), because the host's `@deepseek-ai/dsh-storage-domain` takes a zod schema
+for the persisted admission snapshot. That entry is resolved by the consuming package manager like any
 other install-time dependency; how a given profile resolves it is that profile's property, not a
 promise this repository can make. Every host package it needs is provided by the DSH installation
 and declared as `peerDependencies`.

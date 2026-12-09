@@ -22,7 +22,7 @@
 
 ### Only the essentials on the first turn
 
-The first request carries just the four fixed entries, a short summary per category, and the full schemas of the default initial set. Other ordinary tools stay undisclosed and take no context.
+In native mode, discovery retains the four entry tools and the configured initial tools. Category summaries are returned by `tool_list`, not injected into every initial prompt. Agent-local registrations are an exception: the host can declare them before they are admitted for execution.
 
 ### Picked tools appear on the next turn
 
@@ -38,17 +38,14 @@ The first request carries just the four fixed entries, a short summary per categ
 
 | Without it | With it |
 |---|---|
-| Every registered tool's full JSON Schema is injected on the first request, whether the task needs it or not | The first request carries four small entries, a bounded category summary, and full schemas for the default initial set (DSH core tools and the current preset's retained tools); other tools' real native schemas appear in the **next** turn after explicit selection |
-| A finished tool still lingers in the context forever | `tool_unload` retracts disclosure and execution from the next request, freeing declaration space |
+| Exposing native tools directly can make the initial declarations large | With the default core and preset baseline, other maskable tools are loaded on demand. Their native schemas appear in the **next** model step |
+| No session-level choice of which on-demand tools remain usable | `tool_unload` revokes execution immediately and removes the active declaration from subsequent requests; it cannot rewrite history |
 | Guessing which category holds which tool | `tool_search` returns top-K candidate cards (short purpose + ref/revision), `tool_list` pages complete names; neither changes the active set |
 | No answer to "what is active right now?" | `tool_load`/`tool_unload` return immediate receipts; the `view: "state"` projection lists `selected` / `invalidated` |
 
 ## The four entries
 
-This is a DSH plugin. On the first request the model sees the four entries below plus a short
-summary of each capability category, **plus the default initial set**: DSH's own core tools (the
-manual baseline) and the tools registered by the current agent's own preset, which is retained by
-default. Other ordinary tools are not disclosed up front.
+The following entries are direct tools in native mode. `tool_list {}` returns a page of category summaries; a model that already knows a name can call `tool_load` without listing it first. In program mode the host exposes the discovery entries as SDK bindings inside `run_code`.
 
 | Entry | Answers | Changes what is active? |
 |---|---|---|
@@ -57,17 +54,14 @@ default. Other ordinary tools are not disclosed up front.
 | `tool_load` | I want these tools. | Yes (admit) |
 | `tool_unload` | I no longer need these tools. | Yes (retract) |
 
-`tool_load`/`tool_unload` never run the target tool; disclosure and executability both take effect
-from the next request — the current step's tool set is already fixed, so a freshly loaded tool cannot
-be called in the same step. Outside the initial/framework exceptions, reaching for an unadmitted tool
+`tool_load`/`tool_unload` never run the target tool. The current step's declarations are fixed: a fresh load cannot authorize a same-step call, but unload blocks further execution immediately. Outside the initial/framework exceptions, reaching for an unadmitted tool
 is refused. Admissions persist across restarts when `storageDomain` is available (aligned against the
 current catalog revision); without it they last for the session's lifetime.
 
 ## Admission is the single source of truth
 
 Disclosure and execution read the same admission set: after `tool_load` the tool is both disclosed
-and callable from the next request; after `tool_unload` it is both gone and uncallable — there is no
-"visible but uncallable" or "callable but invisible" drift. Tools an agent registers into its own
+and callable from the next request; `tool_unload` blocks execution immediately even if a host route retains the schema in message history. Tools an agent registers into its own
 scope cannot be masked by the host and may be disclosed, but by default they still need admission to
 execute (`gateOwnScopeTools`).
 
@@ -277,34 +271,31 @@ malformed JSON, unknown keys, invalid limits and incomplete category copy before
 budget limits may block tasks or add round-trips. `frameworkRetained` is displayed read-only, not
 editable here.
 
-An omitted `alwaysVisible` displays the actual schema defaults. All mutation controls are disabled during loading, read-only state or an in-flight save to prevent concurrent overwrites. Restore-default is disabled without metadata and avoids unchanged writes. Rejected writes show an error, not a success notice. Every editable field on this page is volatile: saving does not remount the plugin and the next request picks up the new value. The one exception is the read-only `frameworkRetained`, which comes from the deployment config (profile patch). This is the native config surface, with no legacy wrapper/UI compatibility promise. The standalone real-DOM probe uses a controlled persistence channel, not the active user's configuration, and does not imply online installation or deployment.
+Saving does not remount the plugin. Existing sessions adopt language, baseline selections and per-call caps on subsequent requests. `gateOwnScopeTools` and both TTLs are fixed when a session runtime is created; recreate an existing runtime to apply those changes to it. `frameworkRetained` is deployment-only and shown read-only. An in-flight save, loading state or read-only form disables mutation; rejected writes show an error.
 
 ### Budgets: hard caps are off by default
 
 An omitted `limit` uses 20/5 narrowed by any explicit `maxListLimit`/`maxSearchLimit`; an explicit oversized limit is rejected. Byte caps cover the entire successful JSON envelope for all four list views and search, including empty results. Error envelopes and host wrappers are outside this success cap. State may only trim `invalidated` diagnostics with a marker, never `selected`. See the [current contract](plugin/docs/00-current-contract.md).
 
 By default this plugin **adds no extra risk thresholds**. Every hard cap — tool count, batch size,
-schema bytes, page size, result bytes, query length, skill bytes — is `null`, meaning *disabled*.
+schema bytes, page size, result bytes, query length — is `null`, meaning *disabled*.
 Set a cap by giving it a positive integer; set it back to `null` to disable it. `null` is used
 rather than `Infinity` because `Infinity` cannot survive JSON.
 
 ```jsonc
 "budgets": {
   "maxActiveTools": null,        // e.g. 12 to cap how many tools stay loaded
-  "maxActiveSchemaBytes": null,  // e.g. 49152 to cap the frozen schema bytes
+  "maxActiveSchemaBytes": null,  // e.g. 49152 to cap on-demand schema bytes
   "maxLoadBatch": null,          // e.g. 4 to cap tools per single load
   "maxListLimit": null,          // e.g. 20 to cap the page size
   "maxSearchLimit": null,
   "maxListResultBytes": null,
   "maxSearchResultBytes": null,
-  "maxQueryCodePoints": null,
-  "maxSkillBytesPerLoad": null
+  "maxQueryCodePoints": null
 }
 ```
 
-`maxActiveTools` and `maxActiveSchemaBytes` count **only on-demand selections** — loaded, frozen, or
-pending disclosure. They do not count the initial `alwaysVisible` baseline, which is injected by the
-host and is not this plugin's budgeted surface.
+`maxActiveTools` and `maxActiveSchemaBytes` count **only on-demand selections**, not the initial `alwaysVisible` baseline or the tokens in the full request.
 
 Turning a cap **on** is a real trade-off, not a free safety win:
 
@@ -312,18 +303,12 @@ Turning a cap **on** is a real trade-off, not a free safety win:
   evicted to make room — nothing is unloaded to fit, under any configuration.
 - **It costs turns.** The model has to split the same work into several smaller loads, adding model
   round-trips, latency, and total cost.
-- **It can discourage the next load from fitting, and that pressure may prompt an early compaction.**
-  When the disclosed set outgrows a cap, the available responses are to raise the cap, turn it off,
-  or compact sooner — and compacting sooner than the workload warrants costs context
-  re-establishment. None of these is forced; whoever set the cap keeps full control of it.
+- **Different limits need different responses.** Split an oversized batch. If all active slots are occupied, `tool_unload` a tool you no longer need, or ask the operator to raise the cap. Compacting context does not free admissions.
 - **Limits are not optimisation.** A cap that makes a task fail or take longer has not made
   anything cheaper. Default recommendation: leave them off, and set one only when you have a
   concrete reason (a deployment that must bound prompt growth, for example).
 
-**A starting profile, if you do want to bound prompt growth.** This plugin exists to keep the tool
-block small; nothing is ever evicted to make room, so without a cap an eager model can keep loading
-tools until a compaction. If you would rather the plugin hold the line than rely on the model
-self-managing, start here and adjust from observed behaviour:
+**If you want to bound on-demand tools**, the following is an example, not a recommended threshold or a measured performance target:
 
 ```jsonc
 "budgets": {
@@ -335,10 +320,7 @@ self-managing, start here and adjust from observed behaviour:
 }
 ```
 
-The first three are **guard rails**: they are the mechanism that actually delivers the plugin's
-promise, and because nothing is ever unloaded, turning them off means a long session only grows. The
-last two are **interaction bounds**: they protect the host from one pathological call rather than
-changing ordinary usage. `maxListResultBytes` now also covers `view: "state"`: when it would be
+On-demand discovery works whether or not any hard cap is enabled. `maxListResultBytes` also covers `view: "state"`: when it would be
 exceeded, the diagnostic `invalidated` list is trimmed first (with an explicit
 `invalidatedTruncated` marker) — `selected` is never trimmed — and only if even an
 empty one does not fit does the call fail with `BUDGET_EXCEEDED`.
@@ -353,8 +335,7 @@ searches must fit too. If even the minimum successful response cannot fit, the c
 `BUDGET_EXCEEDED` without cutting names, refs or error text. Error envelopes themselves and any
 additional host message wrapping are outside these caps.
 
-`initialSchemaTargetTokens` and `maxInitialBytes` are historical target values. Nothing in the
-current code path enforces them, so they are **not** a measured guarantee of a 2K initial budget.
+Existing configurations may still contain `initialSchemaTargetTokens` and `maxInitialBytes`. They do not constrain the initial request and are no longer editable. `maxSkillBytesPerLoad` is meaningful to `./domain` consumers that supply skill cards; the DSH adapter supplies none and omits this field from its editor. `maxInitialCategories` still limits category cards per `tool_list` page, not the initial prompt.
 
 ## Verify it yourself
 

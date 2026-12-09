@@ -23,6 +23,12 @@ Nothing in this file is a product-acceptance statement. For the authoritative pe
 what is verified, what is unverified, and what this version refuses to support — see
 [`plugin/docs/05-current-status.md`](plugin/docs/05-current-status.md).
 
+## Unreleased
+
+- Keep historical initial-budget fields readable through `./domain` and in existing profiles, but stop presenting them as enforced settings. A skill-card byte limit is still available to standalone consumers; DSH does not supply skill cards. `maxInitialCategories` limits `tool_list` pages, not the first request.
+- `BUDGET_EXCEEDED` retains its protocol code and envelope; its `recovery` value changes from `reduce_batch_or_wait_for_compaction` to `reduce_request_or_review_limits`. Active capacity can be reclaimed with `tool_unload`; context compaction does not clear admissions.
+- Update the real-host test composition for Core `0.2.3-alpha.4`'s split Session services without dropping the rc.1 setup. Test real Session resume and SDK projection separately from OS-sandboxed PTC execution. Package version and manifest compatibility declarations are unchanged.
+
 ## [0.7.3] — 2026-12-02
 
 ### Fixed
@@ -1496,4 +1502,3 @@ frozen, not a release date.
   review, per the "authors do not sign their own security boundaries" rule.
 
 [0.6.0]: https://github.com/KouzakiUmi/dsh-tool-discovery/releases/tag/v0.6.0
-

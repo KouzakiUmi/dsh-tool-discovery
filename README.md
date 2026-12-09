@@ -22,7 +22,7 @@
 
 ### 首轮只带必要的东西
 
-首轮请求里只有四个固定入口、每类能力的简短摘要，以及默认初始集合的完整 schema。其它普通工具首轮不披露，不占上下文。
+在原生工具模式下，插件保留四个发现入口和配置的初始工具。类别摘要在调用 `tool_list` 后返回，不预先塞进提示词。宿主无法遮住的 agent 自注册工具是例外：可能已声明，但仍可受执行门禁约束。
 
 ### 选中之后，下一轮才出现
 
@@ -38,16 +38,14 @@
 
 | 没有它 | 有了它 |
 |---|---|
-| 每个已注册工具的完整 JSON Schema 都在首轮注入，无论任务是否用得上 | 首轮带四个小入口、有界类别摘要，以及默认初始集合的完整 schema（DSH 核心工具与当前 preset 保留的工具）；其它工具的真实原生 schema 在模型显式选定后的**下一轮**出现 |
-| 用完的工具只能在上下文里赖着不走 | `tool_unload` 从下一轮起收回披露与执行资格，腾出声明位 |
+| 若原生工具直接暴露，初始声明可能很大 | 默认保留核心工具与当前 preset 工具；其它可遮的工具按需加载，原生 schema 在**下一轮**出现 |
+| 不便控制哪些按需工具继续可用 | `tool_unload` 立即撤销执行资格，后续请求不再主动声明；不会删除已发出的历史消息 |
 | 哪个类别里有什么工具，全靠猜 | `tool_search` 给 Top-K 候选卡（短用途 + ref/revision），`tool_list` 给分页的完整名称；两者都不改变激活集合 |
 | 「现在到底激活了哪些工具」没有答案 | `tool_load`/`tool_unload` 返回即时回执；`view: "state"` 投影列出 `selected` / `invalidated` |
 
 ## 四个入口
 
-这是一个 DSH 插件。首轮请求里模型看到下面四个固定入口，外加每个能力类别的一段简短摘要，
-**以及默认初始集合**：DSH 自带的核心工具（手动基线）与当前 agent 自己 preset 登记的工具
-（默认保留）。其它普通工具首轮不披露。
+原生模式下，模型可通过以下四个入口发现工具。`tool_list {}` 按页给类别摘要；已经知道名字时可以直接 `tool_load`，不必先列目录。程序调用模式由宿主把入口映射为 `run_code` 的 SDK 绑定。
 
 | 入口 | 回答的问题 | 改变激活集合？ |
 |---|---|---|
@@ -56,14 +54,12 @@
 | `tool_load` | 我要用这些工具。 | 是（准入） |
 | `tool_unload` | 我不再需要这些工具。 | 是（撤回） |
 
-`tool_load`/`tool_unload` 不会执行目标工具；披露与可执行都从下一轮起生效——同一次 toolSet
-已定型，load 当步不可调。初始/框架保留等例外之外，未准入的工具执行被拒；准入在
+`tool_load`/`tool_unload` 不会执行目标工具。同一步的工具声明已定型：load 当步不能调用新工具，unload 则立即阻止再执行。初始/框架保留等例外之外，未准入的工具执行被拒；准入在
 `storageDomain` 可用时跨重启恢复（按当前目录版本对齐），不可用时按会话存活。
 
 ## 准入是单一事实源
 
-披露与执行读同一个 admission 集合：`tool_load` 后下一轮同时披露并可调用，`tool_unload` 后
-下一轮同时消失且不可调用；没有"看得见却调不动"或"调得动却看不见"的漂移。agent 自己 scope
+披露与执行读同一个 admission 集合：新选择下一步才获准执行，撤销则立即生效；宿主可能在历史里保留之前的声明。agent 自己 scope
 注册的工具宿主遮不住，可能披露，但默认仍须准入才能执行（`gateOwnScopeTools`）。
 
 披露不等于执行权限。已披露的工具每次调用仍要经过宿主自身的审批、沙箱与授权检查，与它从未
@@ -230,32 +226,30 @@ preset（更老宿主或没有 preset 服务）时按正常流程处理，不会
 
 主页还提供**容忍重复加载初始工具**（`tolerantLoadProtected`）、**精确初始名单**（`respectAlwaysVisible`）开关；高级配置中可选择语言，并编辑 `budgets` 与 `categoryConfig` JSON。JSON 编辑器显示支持的键，在保存前拒绝语法错误、未知键、非法限额和不完整的类别文案；较小预算可能增加往返或阻断任务。`frameworkRetained` 仅只读展示，不可由此页面修改。
 
-省略 `alwaysVisible` 时展示宿主 schema 的实际默认名单。加载中、只读或保存进行中禁用所有修改控件，防止并发写覆盖；元数据缺失时不可恢复默认，名单已经默认时不重复写。保存失败会显示错误，不宣称生效。本页可编辑的字段全部是 volatile：保存不重挂载插件，下一个请求即采用新值；唯一的例外是只读展示的 `frameworkRetained`，它由部署配置（profile patch）给出。该主页即原生配置面；不承诺旧包装配置或旧版设置 UI 的兼容性。独立浏览器 DOM 探针使用真实渲染器及受控保存通道，不代表在线配置持久化或当前 GUI 已部署新代码。
+面板保存不会重挂载插件。语言、常驻名单及按次预算由已有会话在后续请求采用；`gateOwnScopeTools` 与两个 TTL 则在创建会话运行时时确定，要让旧会话采用需重新建立运行时。`frameworkRetained` 是部署配置，只读展示。只读、加载中或保存时均不能修改；保存失败会显示错误。
 
 ### 预算：硬上限默认关闭
 
 省略 `limit` 时默认 20/5 会被显式 `maxListLimit`/`maxSearchLimit` 收窄；显式超限仍拒绝。list 四个 view 与 search 的字节限额覆盖完整成功 JSON 外壳，空页也计量；错误与宿主额外包装不受该成功上限保证。state 只可带标记裁 `invalidated`，不裁 `selected`。详见[当前契约](plugin/docs/00-current-contract.md)。
 
 本插件**默认不额外增加风险阈值**。所有硬上限——工具数量、批次大小、schema 字节、页大小、
-结果字节、查询长度、技能字节——默认都是 `null`，即**关闭**。给它一个正整数即启用该项上限；
+结果字节、查询长度——默认都是 `null`，即**关闭**。给它一个正整数即启用该项上限；
 填回 `null` 即关闭。这里用 `null` 而不是 `Infinity`，因为 `Infinity` 无法在 JSON 中存在。
 
 ```jsonc
 "budgets": {
   "maxActiveTools": null,        // 例如 12：限制同时加载的工具数
-  "maxActiveSchemaBytes": null,  // 例如 49152：限制冻结的 schema 字节
+  "maxActiveSchemaBytes": null,  // 例如 49152：限制按需选择项的 schema 字节
   "maxLoadBatch": null,          // 例如 4：限制单次 load 的工具数
   "maxListLimit": null,          // 例如 20：限制页大小
   "maxSearchLimit": null,
   "maxListResultBytes": null,
   "maxSearchResultBytes": null,
-  "maxQueryCodePoints": null,
-  "maxSkillBytesPerLoad": null
+  "maxQueryCodePoints": null
 }
 ```
 
-`maxActiveTools` 与 `maxActiveSchemaBytes` **只统计按需选择项**——已加载、已冻结或待披露的。它们
-不统计初始 `alwaysVisible` 基线，那是宿主注入的，不属于本插件的预算面。
+`maxActiveTools` 与 `maxActiveSchemaBytes` **只统计按需选择项**，不统计初始 `alwaysVisible` 基线，更不是整个请求的 token 限额。
 
 **打开上限是有代价的权衡，不是免费的安全加成：**
 
@@ -263,28 +257,23 @@ preset（更老宿主或没有 preset 服务）时按正常流程处理，不会
   来腾位置——不存在"为了塞进去而卸载"这种行为。
 - **它会增加轮次。** 模型必须把同一件事拆成更小的多次 load，代价是更多模型往返、更高延迟、
   更高总成本。
-- **它可能给下一次 load 造成压力，并可能诱使用户提前压缩。** 当已披露集合超过上限时，可选的应对
-  包括**调高限额、关闭限额**，或压缩得更早一些——而过早的压缩需要重建上下文。这些都不是被迫的，
-  限额由设置者完全掌控。
+- **不同上限有不同的解法。** 单批太大可分批；同时加载数已满则先 `tool_unload` 不再需要的工具，或由部署者调高限额。压缩上下文不会释放准入名额。
 - **限额不等同于优化。** 一个让任务失败或变慢的上限，并没有让任何东西变得更便宜。默认建议保持
   关闭；只有在有明确理由时（例如部署必须约束 prompt 增长）才设置。
 
-**如果你确实想约束 prompt 增长，可以从这组值起步。** 本插件的存在意义就是把工具块压小；而任何
-配置下都不会卸载，所以不设上限时，一个积极的模型可以一直 load 到下次压缩。与其依赖模型自律，
-不如让插件守住这条线——下面的数值可以先照用，再按实际观察调整：
+**需要控制按需工具规模时**，以下是配置示例，不是推荐阈值或性能实测：
 
 ```jsonc
 "budgets": {
   "maxActiveTools": 12,          // 同时在册的按需工具数
-  "maxActiveSchemaBytes": 49152, // 这些工具冻结 schema 的上限（48 KiB）
+  "maxActiveSchemaBytes": 49152, // 按需选择项的 schema 上限（48 KiB）
   "maxLoadBatch": 4,             // 单次 load 的工具数
   "maxQueryCodePoints": 512,     // 拒绝异常长的检索词
   "maxListResultBytes": 4096     // 约束名称列表**与** state 投影
 }
 ```
 
-前三项是**护栏**：它们才是这个卖点的执行机制，而既然不会卸载，关掉它们就等于长会话只增不减。
-后两项是**交互边界**：保护宿主免受单次异常调用，不改变日常使用。`maxListResultBytes` 现在还覆盖
+按需发现不依赖启用任何上限。`maxListResultBytes` 也覆盖
 `view: "state"`——超限时先裁剪诊断性的 `invalidated` 列表（带显式 `invalidatedTruncated` 标记），
 `selected` 永不裁剪；连空列表都放不下时才以 `BUDGET_EXCEEDED` 明确失败。
 
@@ -296,8 +285,7 @@ preset（更老宿主或没有 preset 服务）时按正常流程处理，不会
 数组、游标、截断标记和 `nextAction`；空页及零命中也不能越界。连最小成功响应都放不下时返回
 `BUDGET_EXCEEDED`，不裁剪名称、ref 或错误信息。该上限不限制错误外壳本身，也不包含宿主另外添加的消息包装。
 
-`initialSchemaTargetTokens` 与 `maxInitialBytes` 是历史目标值，当前代码路径并未强制它们，因此
-**不是**"实测保证的初始 2K 预算"。
+旧配置中的 `initialSchemaTargetTokens` 与 `maxInitialBytes` 继续兼容读取，但不限制首轮，也不再显示为可编辑设置。`maxSkillBytesPerLoad` 只对独立 `./domain` 接收的技能卡有效；DSH 适配器不提供这些卡，面板不列此项。`maxInitialCategories` 仍有效，控制 `tool_list` 每页类别数，并非首轮预算。
 
 ## 自行验证
 

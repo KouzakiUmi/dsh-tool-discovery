@@ -10,7 +10,7 @@ The numbered historical documents retain their original evidence; they are not t
 |---|---|
 | [domain/](<domain/>) | Host-independent catalog, search, protocol, budgets and state transitions; no host imports or filesystem I/O |
 | [adapters/dsh/](<adapters/dsh/>) | Registry eligibility, native/PTC masks, admission snapshots, execution guard, activation lifetime and Config |
-| [client/](<client/>) | Existing lazy CJS settings page and isomorphic model helpers; no separate frontend build step |
+| [client/](<client/>) | Lazy settings module. Tests use the same list and grouping code that ships in the client; no separate frontend build step |
 | [contracts/](<contracts/>) | Real-Loader test harness and installation-anchored resolver; not the production import path |
 | [fixtures/](<fixtures/>) | Composition fixtures; generated `tmp/` content is private |
 | [tests/unit/](<tests/unit/>) | Portable kernel/adapter tests **and two host-bound files** |
@@ -71,7 +71,7 @@ verification step; inspect its scope before using it.
 - All optional hard caps default to `null`; positive integers opt in. Defaults 20/5 still paginate, and explicit max limits also cap omitted-limit defaults.
 - List/search byte caps measure the **entire successful JSON envelope**. State only truncates invalidation diagnostics with a marker; errors and host wrappers are outside that success cap.
 - Active schema caps cover the deduplicated on-demand selected footprint, not the initial baseline. Over-budget loads reject additions rather than evict disclosed tools.
-- `initialSchemaTargetTokens` and `maxInitialBytes` are unused historical targets, not an enforced or measured initial token budget.
+- `initialSchemaTargetTokens` and `maxInitialBytes` are compatibility-only inputs, not editable or enforced budgets. `maxSkillBytesPerLoad` remains valid for standalone consumers that supply skills. Category-card limits apply to `tool_list` pages, not the initial request.
 
 Source of truth: [constants](<domain/constants.mjs>), [engine](<domain/engine.mjs>), [state](<domain/state.mjs>),
 [protocol](<domain/protocol.mjs>) and [design-invariants regressions](<tests/unit/design-invariants.test.mjs>).

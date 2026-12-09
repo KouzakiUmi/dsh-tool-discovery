@@ -64,6 +64,8 @@ node scripts/check-core-tools.mjs --inventory audited-core-tools.json
 - 本机运行扫描器前需要 `npm install --legacy-peer-deps`：扫描器依赖 devDependency `yaml`，而默认 peer 安装会把 DSH 包写进仓库根目录、污染锚点解析。
 维护名单时逐项核对取证结果，扫描器自身只生成报告。`--out` 需要安装根之外的新文件路径。扫描命令退出 `0` 表示候选中没有基线漏项，`1` 表示有漏项，`2` 表示报告生成失败。
 
+**Alpha 4 复核（2026-12-10）：** 该安装的 32 个 patch 扫到 70 个静态候选，唯一不在现有基线的是 `change_host`。安装包的 `dsh-client-ui-environment/cordis.patch.yml` 明确不启用它；`dsh-tool-environment` 仅在 `allowHostSwitch: true` 时才注册。故不把该可选操作升级为默认常驻权限。反过来，扫描中不再出现的 `subagent_oar` 与 rc.1 的六个旧名并非从所有支持版本消失，继续保留。这里核验的是默认名单，不是对所有 scope 或远程环境的兼容认证。
+
 检查器不要求 SDK，不执行宿主包、不访问真实 profile，不使用隐式安装路径。
 输入是**目标版本已核验的核心 composition 清单**，不是当前 profile 的全量工具列表。
 按该版本的官方 preset 逐个解析实际插件贡献，再核验 agent-loop、subagent、workflow、plan-mode 等
