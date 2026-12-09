@@ -3,7 +3,7 @@
 
   # DSH Tool Discovery
 
-  **Four small entries and the initial tool set up front; other tools' real schemas arrive on demand.**
+  **List, search, load: three entries bring other tools' real schemas into the session on demand.**
 
   [中文](README.md) | English
 
@@ -11,26 +11,26 @@
   [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
   [![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1-informational)](plugin/docs/10-store-compatibility.md)
 
-  [Quick start](#quick-start) · [The four entries](#the-four-entries) · [Configuration](#configuration) · [Verify it yourself](#verify-it-yourself) · [Design documents](plugin/docs/README.md)
+  [Quick start](#quick-start) · [The three entries](#the-three-entries) · [Configuration](#configuration) · [Verify it yourself](#verify-it-yourself) · [Design documents](plugin/docs/README.md)
 </div>
 
 ---
 
-> This README describes the working tree with manifest `0.7.3`: from this version **only DSH Core 0.2.2-rc.1+ is supported** — the legacy projection path (frozen wire, cache epochs, trusted records, the PTC toggle, description compaction) is removed entirely. The [current contract](plugin/docs/00-current-contract.md) consolidates current parameters, state and boundaries.
+> This README describes the **unreleased protocol v4 working tree**, not the npm `0.7.3` release. `tool_unload` has been removed; legacy `tool_load({action:"unload"})` requests do not revoke selections either. DSH Core 0.2.2-rc.1+ is required. See the [current contract](plugin/docs/00-current-contract.md) for parameters and migration details.
 
 ## Feature preview
 
 ### Only the essentials on the first turn
 
-In native mode, discovery retains the four entry tools and the configured initial tools. Category summaries are returned by `tool_list`, not injected into every initial prompt. Agent-local registrations are an exception: the host can declare them before they are admitted for execution.
+In native mode, discovery retains the three entry tools and the configured initial tools. Category summaries are returned by `tool_list`, not injected into every initial prompt. Agent-local registrations are an exception: the host can declare them before they are admitted for execution.
 
 ### Picked tools appear on the next turn
 
 `tool_load` admits the tools and runs nothing; disclosure and execution both start on the following turn, with the definitions the catalog currently holds.
 
-### Retract what you no longer need
+### Load once, use throughout the session
 
-`tool_unload` removes admitted tools from the next request's declarations; revocation and version changes likewise become uncallable immediately — disclosure is retracted, not left executable.
+An admission stays with the session; the model does not maintain a removal list. If the host withdraws, unregisters or replaces the tool, the old admission no longer authorizes it. A replacement must be loaded again.
 
 ---
 
@@ -39,11 +39,11 @@ In native mode, discovery retains the four entry tools and the configured initia
 | Without it | With it |
 |---|---|
 | Exposing native tools directly can make the initial declarations large | With the default core and preset baseline, other maskable tools are loaded on demand. Their native schemas appear in the **next** model step |
-| No session-level choice of which on-demand tools remain usable | `tool_unload` revokes execution immediately and removes the active declaration from subsequent requests; it cannot rewrite history |
+| An old declaration may remain after a tool is withdrawn or replaced | The guard checks the current binding; historical schemas do not grant permission |
 | Guessing which category holds which tool | `tool_search` returns top-K candidate cards (short purpose + ref/revision), `tool_list` pages complete names; neither changes the active set |
-| No answer to "what is active right now?" | `tool_load`/`tool_unload` return immediate receipts; the `view: "state"` projection lists `selected` / `invalidated` |
+| No answer to "what is active right now?" | `tool_load` returns an immediate receipt; `tool_list {"view":"state"}` lists `selected` / `invalidated` |
 
-## The four entries
+## The three entries
 
 The following entries are direct tools in native mode. `tool_list {}` returns a page of category summaries; a model that already knows a name can call `tool_load` without listing it first. In program mode the host exposes the discovery entries as SDK bindings inside `run_code`.
 
@@ -52,16 +52,15 @@ The following entries are direct tools in native mode. `tool_list {}` returns a 
 | `tool_list` | What tools are discoverable in this category? | No |
 | `tool_search` | Which tool suits this task? | No |
 | `tool_load` | I want these tools. | Yes (admit) |
-| `tool_unload` | I no longer need these tools. | Yes (retract) |
 
-`tool_load`/`tool_unload` never run the target tool. The current step's declarations are fixed: a fresh load cannot authorize a same-step call, but unload blocks further execution immediately. Outside the initial/framework exceptions, reaching for an unadmitted tool
+`tool_load` never runs the target tool. The current step's declarations are fixed: a fresh load cannot authorize a same-step call. Outside the initial/framework exceptions, reaching for an unadmitted tool
 is refused. Admissions persist across restarts when `storageDomain` is available (aligned against the
 current catalog revision); without it they last for the session's lifetime.
 
 ## Admission is the single source of truth
 
 Disclosure and execution read the same admission set: after `tool_load` the tool is both disclosed
-and callable from the next request; `tool_unload` blocks execution immediately even if a host route retains the schema in message history. Tools an agent registers into its own
+and callable from the next request; host revocation blocks further execution even if a route retains the schema in message history. Tools an agent registers into its own
 scope cannot be masked by the host and may be disclosed, but by default they still need admission to
 execute (`gateOwnScopeTools`).
 
@@ -86,7 +85,7 @@ dsh plugin --profile web add \
 2. Open **Settings → Tool discovery** — the plugin's own page: optional feature switches, the
    application-wide tool catalog (filter, checkboxes, **Restore DSH default**), and advanced
    budget / language fields.
-3. Back in a session the four entries are live. Nothing else changes: every tool call keeps
+3. Back in a session the three entries are live. Nothing else changes: every tool call keeps
    going through DSH's own approval, sandbox, and permission chain.
 
 `<build-tag>` is a commit-derived release tag such as `build-80216ba3effa`. Full install/update
@@ -208,14 +207,14 @@ surface:
 `alwaysVisible` **replaces the manual initial list**, rather than adding to its defaults. Omitting
 it keeps the DSH core-tool defaults. Preset retention is separate: when `alwaysAllowPresetTools`
 is on, the current bound preset's native-visible registered tools are unioned with this manual list.
-To start with only the four discovery entries, set `alwaysAllowPresetTools: false` and either
+To start with only the three discovery entries, set `alwaysAllowPresetTools: false` and either
 `initialToolsEnabled: false`, or both `alwaysVisible: []` and `respectAlwaysVisible: true` (unless explicit framework retention also applies).
-The four entries cannot be removed. Names that are not native-visible in the current agent are
+The three entries are independent of the manual list. Names that are not native-visible in the current agent are
 not granted merely because the settings catalog contains them.
 
 `disabledPresets` is the **per-preset effect boundary** (replacement semantics, default
 `["minimal"]`): in a session bound to a listed preset the plugin stays inert — the host
-`restrict({deny})` call removes the four discovery entries from the visible surface, nothing else is
+`restrict({deny})` call removes the three discovery entries from the visible surface, nothing else is
 masked, and the execution chain gains no admission refusal, so native tools behave exactly as
 without the plugin. The entries are application-level registrations that cannot be unregistered per
 preset, so "inert" is implemented as "hide only the entries, do nothing else". `[]` turns discovery
@@ -240,7 +239,7 @@ is laid out as an at-a-glance home rather than a bare form:
 - **Status strip** — live counts from the same metadata the panel edits: fixed entries, catalog
   tools, initial-list size, and how many names are *not registered* in the application catalog or
   *unconfirmed*.
-- **Four entries reference cards** — `tool_list` / `tool_search` / `tool_load` / `tool_unload`: what
+- **Three entry reference cards** — `tool_list` / `tool_search` / `tool_load`: what
   each answers, what it returns, and which one changes the active set, plus the admission semantics above.
 - **Optional feature switches** and the **manual initial tool list** — an application-wide
   registration catalog, including preloaded presets even before any session exists. The catalog
@@ -257,13 +256,13 @@ is laid out as an at-a-glance home rather than a bare form:
 
 Every switch and field:
 
-- **Inject initial tools** (`initialToolsEnabled`, default `true`): disabling preserves the configured list but stops automatic initial injection; `tool_load` still works. This switch and the list reconcile on the **next request**; existing on-demand admissions remain until unloaded.
+- **Inject initial tools** (`initialToolsEnabled`, default `true`): disabling preserves the list but stops automatic injection; `tool_load` still works. Changes reconcile on the **next request** and do not clear existing admissions.
 - **Always allow tools specified by the preset** (`alwaysAllowPresetTools`, default `true`): retain only tools registered by the exact preset revision the current agent joined, intersected with its native-visible capabilities. Other presets and later agent-only tools do not become trusted. Independent of manual injection; reconciles on the next request. It preserves the initial set, not arbitrary execution or native permission bypass.
-- **Gate the agent's own registrations** (`gateOwnScopeTools`, default `true`): tools registered into the agent's own scope cannot be masked and may be disclosed; when on, own-scope names in the catalog also need `tool_load` admission before executing; when off, own-scope names outside the catalog execute freely.
+- **Gate the agent's own registrations** (`gateOwnScopeTools`, default `true`): the host cannot mask tools registered into the agent's own scope. When enabled, catalogued own-scope tools require admission. When disabled, the admission requirement is lifted only for the agent's own unmaskable tools; parent/global tools are unchanged. New runtimes adopt the setting.
 - **Presets where discovery stays off** (`disabledPresets`, JSON, default `["minimal"]`): listed presets get no masking, no admission gate, and no discovery entries; `[]` turns discovery back on everywhere. Matching is an exact comparison against the preset id the host reports, never a guess from a display name; a change reconciles on the **next request** without a reload.
-- **Interface language** (`locale`, default `auto`): `auto` reads the host's own `locale.preference` from the active profile patch, and otherwise falls back to the desktop language file — any failure (missing, bad JSON, unsupported language) falls back to `en` and is always logged, never silent. `zh`/`en` pins the model-visible copy language and **skips those reads entirely**. Volatile: saving does not remount the plugin — the four entry definitions are rebuilt with the new language and the next request uses it.
+- **Interface language** (`locale`, default `auto`): auto checks the profile's `locale.preference`, then the desktop language file. If resolution fails it logs the fallback to `en`. Explicit `zh`/`en` skips both reads. After saving, subsequent requests in existing sessions use the new language for entries, categories and receipts without resetting admissions.
 - **Make the initial list an exact set** (`respectAlwaysVisible`, default `false`): **off with initial injection enabled**, DSH core tools that the current scope actually offers are auto-enrolled and can be called without a load — fewer round-trips. This only recognizes names in the maintained core list; an unknown upstream addition still needs a [baseline review](plugin/docs/12-core-tools-maintenance.md). **On**, your `alwaysVisible` (plus preset retention) is the *ceiling*: a core tool you left out has to be loaded like any other tool. Refusing it is not a deadlock — an omitted core tool is simply **not in the protected baseline**, so one ordinary `tool_load` admits it on the next request (`tolerantLoadProtected` is about something else: re-loading a tool that is *already* resident stays idempotent).
-- Eligibility, protocol receipts and the admission gate remain enforced. The four discovery entries cannot be disabled; the presets listed in `disabledPresets` hide them together with the rest of the plugin.
+- The three entries stay available in active presets and are hidden together by `disabledPresets`. These settings never override host approval or authorization.
 
 The page also exposes **idempotent baseline loading** (`tolerantLoadProtected`) and **exact initial
 list** (`respectAlwaysVisible`) switches. The advanced JSON editors list supported keys and reject
@@ -303,7 +302,7 @@ Turning a cap **on** is a real trade-off, not a free safety win:
   evicted to make room — nothing is unloaded to fit, under any configuration.
 - **It costs turns.** The model has to split the same work into several smaller loads, adding model
   round-trips, latency, and total cost.
-- **Different limits need different responses.** Split an oversized batch. If all active slots are occupied, `tool_unload` a tool you no longer need, or ask the operator to raise the cap. Compacting context does not free admissions.
+- **Different limits need different responses.** Split an oversized batch. If all active slots are occupied, start a separate session or ask the operator to change the cap. Splitting and context compaction do not free existing admissions.
 - **Limits are not optimisation.** A cap that makes a task fail or take longer has not made
   anything cheaper. Default recommendation: leave them off, and set one only when you have a
   concrete reason (a deployment that must bound prompt growth, for example).
@@ -419,8 +418,7 @@ The GitHub `build-<sha>` asset uses a separate workflow path. Neither kind of pu
 
 ## Architecture and what it costs
 
-Admission-based disclosure keeps off-task tools out of the first request, and `tool_unload` can
-actively free declaration space; known tool names can be batch-loaded. That is the design intent — **no measured saving in context or tokens is claimed**, and
+Admission-based disclosure keeps unused on-demand tools out of the first request. Known names can be batch-loaded and reused throughout the session. That is the design intent — **no measured saving in context or tokens is claimed**, and
 none should be read into it.
 
 The other side of the trade-off: an initial list made too small increases model round-trips and
