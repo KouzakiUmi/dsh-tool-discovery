@@ -18,7 +18,7 @@ import { randomBytes } from 'node:crypto';
 // 界面语言文件由**本层**读（内核 host-locale 是纯函数，不持有 I/O 能力）。
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AUTO_LOCALE, CONTROLLED_CATEGORIES, DomainError, ENTRY_TOOL_NAMES, PROTOCOL_VERSION, createDiscoveryEngine, createText, detectHostLocale, setDomainLocale } from '../../domain/index.mjs';
+import { AUTO_LOCALE, CONTROLLED_CATEGORIES, DomainError, ENTRY_TOOL_NAMES, PROTOCOL_VERSION, createDiscoveryEngine, createText, detectHostLocale } from '../../domain/index.mjs';
 import { createEntryDefinitions } from './entries.mjs';
 import { createGuard } from './guard.mjs';
 import { createLifecycle } from './lifecycle.mjs';
@@ -59,22 +59,11 @@ try {
   };
 }
 
-/** 默认可信类别表（部署可用 Config 覆盖）。category 只影响可发现性，不授予资格。
- *  部署未覆盖的类别回落到 locale 表——它们是模型可见的导航文案。 */
-export const DEFAULT_CATEGORY_CONFIG = Object.freeze({
-  files: { title: 'Files', capabilitySummary: 'Locate, read, search and modify workspace files.' },
-  shell: { title: 'Shell', capabilitySummary: 'Run commands and manage persistent shells.' },
-  web: { title: 'Web', capabilitySummary: 'Fetch URLs and raw HTTP resources.' },
-  browser: { title: 'Browser', capabilitySummary: 'Drive a real browser: navigate, click, fill, inspect.' },
-  desktop: { title: 'Desktop', capabilitySummary: 'Control desktop UI: windows, keyboard, pointer.' },
-  github: { title: 'GitHub', capabilitySummary: 'Pull requests, issues, repos and review APIs.' },
-  documents: { title: 'Documents', capabilitySummary: 'Create and edit office documents and sheets.' },
-  data: { title: 'Data', capabilitySummary: 'Structured data queries, conversion and formatting.' },
-  agents: { title: 'Agents', capabilitySummary: 'Delegate work to subagents and manage agent teams.' },
-  images: { title: 'Images', capabilitySummary: 'View, crop and generate raster images.' },
-  integrations: { title: 'Integrations', capabilitySummary: 'MCP servers and external service connectors.' },
-  other: { title: 'Other', capabilitySummary: 'Anything not covered by the controlled categories.' },
-});
+const categoryDefaultsFor = (text) => Object.fromEntries(
+  CONTROLLED_CATEGORIES.map((id) => [id, text.category(id)]),
+);
+/** 默认语言的完整类别表（公开导出）；不等同于用户配置的覆盖项。 */
+export const DEFAULT_CATEGORY_CONFIG = Object.freeze(categoryDefaultsFor(createText()));
 
 /** 宿主 profile 上下文（存在时给出 name / patchPath / home）——语言事实的权威入口。 */
 function profileContextOf(ctx) {
@@ -189,9 +178,8 @@ export function validateConfig(raw) {
   if (new Set(frameworkRetained).size !== frameworkRetained.length) {
     throw new DomainError('INCOMPATIBLE_COMPOSITION', 'frameworkRetained must not contain duplicates.');
   }
-  // validateConfig 只做形状校验；本地化后的类别表在 apply 里、探测到 locale
-  // 之后才构造。此处仍需兜底，否则未部署 categoryConfig 的插件会被拒。
-  const categoryConfig = unwrap(config.categoryConfig) ?? DEFAULT_CATEGORY_CONFIG;
+  // 只保存显式覆盖项；默认文案要等实际语言确定后再合并。
+  const categoryConfig = unwrap(config.categoryConfig) ?? {};
   requirePlainObject(categoryConfig, 'categoryConfig');
   for (const id of Object.keys(categoryConfig)) {
     if (!CONTROLLED_CATEGORIES.includes(id)) {
@@ -423,39 +411,20 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
       const value = raw !== null && typeof raw === 'object' && typeof raw.get === 'function' ? raw.get() : raw;
       return typeof value === 'string' && value.length > 0 ? value : undefined;
     };
-    // 用户在 profile 里给出的类别文案（不含本地化默认）。首次应用语言前留存，之后每次重算
-    // 都基于它，避免把上一轮合并进去的默认值当成用户配置。
-    const userCategoryConfig = config.categoryConfig ?? {};
     let appliedLocaleOverride = localeOverrideOf(config.locale);
-    let locale = '';
     let text = createText();
-    let localizedDefaults = {};
-    const applyLocale = async (override) => {
-      const next = detectHostLocale({
-        ...(await localeSourcesOf(ctx, override)),
-        localeOverride: override,
-        readFile: readLocaleFile,
-        log,
-      });
-      // 纯校验函数（catalog/protocol/budgets/list/skills）不收 locale 参数，
-      // 在此一次性绑定，使它们的拒绝文案也随界面语言。详见 locale.mjs 的取舍说明。
-      setDomainLocale(next);
-      // 探测结果并入 config：engine 的 nextAction 与类别卡据此取文案。
-      config.locale = next;
-      // 类别卡是模型可见的导航：部署未覆盖的用 locale 文案表，部署覆盖的优先。
-      // 在此而非 validateConfig 内构造——那里还没有 text。
+    const getText = () => text;
+    let localizedDefaults = DEFAULT_CATEGORY_CONFIG;
+    const resolveLocale = async (override) => detectHostLocale({
+      ...(await localeSourcesOf(ctx, override)), localeOverride: override, readFile: readLocaleFile, log,
+    });
+    const applyLocale = (next) => {
+      // 此激活的四个入口、会话 engine 和默认类别共用一份文案，不改其它 Loader。
       text = createText(next);
-      localizedDefaults = Object.fromEntries(CONTROLLED_CATEGORIES.map((id) => {
-        const c = text.category(id);
-        return [id, c ?? DEFAULT_CATEGORY_CONFIG[id]];
-      }));
-      config.categoryConfig = { ...localizedDefaults, ...userCategoryConfig };
-      appliedLocaleOverride = override;
-      locale = next;
+      localizedDefaults = categoryDefaultsFor(text);
       log('activate:locale', { locale: next });
-      return next;
     };
-    await applyLocale(appliedLocaleOverride);
+    applyLocale(await resolveLocale(appliedLocaleOverride));
     // rc.1+ 单一路径：restriction 层结构不符就不激活（assertRestrictionHost 一次性校验）。
     assertRestrictionHost(ctx.tools, log);
     const controlDefinitions = new Map();
@@ -647,6 +616,7 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
         mask,
         log,
         viewFor: unrestrictedViewFor,
+        getText,
         getAlwaysVisible,
         getInitialToolsEnabled,
         getRespectAlwaysVisible,
@@ -727,7 +697,7 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
       const resolveRuntime = (exec) => {
         const agent = exec?.agent;
         if (agent === undefined || agent.session === undefined) {
-          throw new DomainError('INCOMPATIBLE_COMPOSITION', 'The host session context is missing.');
+          throw new DomainError('INCOMPATIBLE_COMPOSITION', text.t(['missingSessionIdentityHost']));
         }
         const runtime = lifecycle.runtimeFor(agent.session, agent);
         lifecycle.refreshIncludedTools(runtime);
@@ -744,13 +714,17 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
        * 配置热改时发生；宿主对同名重注册会抛错，所以顺序不能颠倒。
        */
       const entryDisposers = [];
-      const registerEntries = () => {
+      const clearEntries = () => {
         for (const dispose of entryDisposers.splice(0)) {
           try { dispose(); } catch (error) {
             log('entries:dispose-failed', { error: String(error?.message ?? error) });
           }
         }
         controlDefinitions.clear();
+      };
+      own(clearEntries);
+      const registerEntries = () => {
+        clearEntries();
         for (const definition of createEntryDefinitions({
           defineTool: resolved.defineTool,
           resolve: resolveRuntime,
@@ -760,7 +734,6 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
           text,
         })) {
           const dispose = ctx.tools.register(definition);
-          own(dispose);
           entryDisposers.push(dispose);
           controlDefinitions.set(definition.name, definition);
         }
@@ -777,7 +750,6 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
         respectAlwaysVisible: getRespectAlwaysVisible,
         isPresetDisabled,
         controlDefinitions,
-        locale,
         log,
       }));
 
@@ -841,8 +813,15 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
           try {
             lifecycle.assertActive();
             if (relocalize) {
-              await applyLocale(nextOverride);
-              registerEntries();
+              const next = await resolveLocale(nextOverride);
+              lifecycle.assertActive();
+              // auto 探测期间可能又保存了语言或卸载了插件，不能把过期结果写回来。
+              if (nextOverride !== localeOverrideOf(liveConfig()?.locale ?? config.locale)) return;
+              appliedLocaleOverride = nextOverride;
+              if (next !== text.locale) {
+                applyLocale(next);
+                registerEntries();
+              }
             }
             lifecycle.reconcileAllSessions();
             // 应用全局目录不受配置影响，但类别/语言类字段变化后设置面板需要重读。
@@ -889,7 +868,8 @@ export function createProgressiveDiscoveryAdapter(deps = {}) {
       // ---- 8. 配置语义校验（预算/类别）：非法配置必须走完整回滚 ----
       const probe = createDiscoveryEngine({
         protocolVersion: PROTOCOL_VERSION,
-        categoryConfig: config.categoryConfig,
+        categoryConfig: getCategoryConfig(),
+        getText,
         entryToolNames: [...registry.entryNames],
         frameworkToolNames: [...registry.frameworkRetained],
         alwaysToolNames: [...config.alwaysVisible],

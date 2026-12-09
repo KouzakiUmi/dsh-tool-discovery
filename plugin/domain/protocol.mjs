@@ -1,15 +1,11 @@
 // plugin/domain/protocol.mjs
-// 三个入口请求的**严格**校验 + 响应外壳。
+// 四个入口请求的**严格**校验 + 响应外壳。
 // 关键约束:未知字段一律 INVALID_ARGS;不接受 sessionId/agentId/provider/路径/自由技能名/代码。
 import { DEFAULT_BUDGETS, PROTOCOL_VERSION } from './constants.mjs';
 import { DomainError } from './errors.mjs';
 import { isNonEmptyString, isPlainObject } from './util.mjs';
 
-// --- i18n shim (added by the message migration) ---------------------------
-// These validators are pure and take no locale argument. The plugin resolves
-// one locale per activation, so bind the text accessor once here rather than
-// threading it through every signature. setLocaleForDomain() is called by the
-// adapter at activation; tests call it directly to exercise both languages.
+// 校验器读本次调用的文案上下文；没有 engine 的直接调用读领域默认语言。
 import { domainText } from './locale.mjs';
 const text = domainText;
 const t = (path) => text.t(path);
@@ -182,9 +178,7 @@ export function validateLoadRequest(raw, budgets = DEFAULT_BUDGETS) {
   if (action !== 'load' && action !== 'unload') throw new DomainError('INVALID_ARGS', t(['detail', 'unknownAction']));
 
   if (action === 'unload') {
-    // 模型不得自主卸载：两次成功上下文压缩之间，已披露的 schema 只增不减。
-    // 缓存周期的清空点只有成功压缩（`/unloadtool` 暂缓）。
-    // state.reducePair 仍保留 unload 折叠分支，仅供旧历史回放兼容。
+    // 撤销准入是独立的 tool_unload 入口，旧 action 只返回可纠正的参数错误。
     throw new DomainError('INVALID_ARGS', t(['detail', 'modelUnloadDisabled']));
   }
 
@@ -265,7 +259,7 @@ export function validateUnloadRequest(raw) {
   const o = requireObjectRoot(raw);
   assertOnlyKeys(o, ['names']);
   if (!Array.isArray(o.names) || o.names.length === 0) {
-    throw new DomainError('INVALID_ARGS', t(['detail', 'loadNeedsOne']));
+    throw new DomainError('INVALID_ARGS', t(['detail', 'unloadNeedsNames']));
   }
   for (const n of o.names) {
     if (!isNonEmptyString(n) || n.trim().length === 0) {

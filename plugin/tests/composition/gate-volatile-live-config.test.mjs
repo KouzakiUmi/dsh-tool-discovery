@@ -8,6 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bootAdapterComposition, executeToolCall, liveConfigOf } from './harness.mjs';
+import { createText } from '../../domain/index.mjs';
 import { dshModule } from '../../contracts/install-resolver.mjs';
 
 const ENTRIES = ['tool_list', 'tool_load', 'tool_search', 'tool_unload'];
@@ -170,26 +171,66 @@ test('VC4: gateOwnScopeTools 热改后新建 runtime 采用新值（此前读 ap
   }
 });
 
-test('VC5: locale 热改重建四个入口文案（不需要重载）', async () => {
+test('VC5: 已有会话热切语言：四入口、默认类别、回执与校验同切，已准入工具不丢失', async () => {
   const host = await boot({ locale: 'en', disabledPresets: [] });
-  let handle;
+  let handle, later;
   try {
-    const entry = entryOf(host);
-    const before = host.ctx.tools.get('tool_list').description;
-    assert.match(before, /[A-Za-z]/, '前置：英文文案');
+    handle = await create(host, 'vc5');
+    const service = host.ctx.get('progressiveDiscovery');
+    const engine = service.sessions.get('vc5').engine;
+    const en = createText('en'), zh = createText('zh');
+    const invoke = async (owner, tool, id, args) => {
+      const result = await call(host, owner, tool, id, args);
+      assert.equal(result.isError, false, `真实入口应返回协议外壳：${tool}`);
+      return JSON.parse(result.content[0].text);
+    };
+    const checkDefinitions = (text) => {
+      for (const name of ENTRIES) {
+        assert.equal(host.ctx.tools.get(name).description, text.t(['entry', name, 'description']), name);
+      }
+    };
+    const checkList = async (owner, id, text, other = text.category('other')) => {
+      const listed = await invoke(owner, 'tool_list', id, {});
+      assert.equal(listed.nextAction, text.t(['nextAction', 'searchInCategory']));
+      const card = listed.data.categories.find(c => c.id === 'other');
+      assert.equal(card?.title, other.title);
+      assert.equal(card.capabilitySummary, other.capabilitySummary);
+    };
+
+    checkDefinitions(en);
+    await checkList(handle, 'vc5-list-en', en);
+    const load = await invoke(handle, 'tool_load', 'vc5-load', { names: [HIDDEN] });
+    assert.deepEqual(load.data.loaded, [HIDDEN]);
+    const admission = service.tracker.get('vc5', HIDDEN);
+    assert.ok(admission);
 
     await hotChange(host, { locale: 'zh' });
-    const after = host.ctx.tools.get('tool_list').description;
-    assert.notEqual(after, before, '热改语言必须重建入口 definition 的文案');
-    assert.match(after, /[\u4e00-\u9fff]/, '中文文案应已生效');
-    assert.ok(entry.fiber !== undefined, '不得重挂载');
+    checkDefinitions(zh);
+    await checkList(handle, 'vc5-list-zh', zh);
+    assert.equal(service.sessions.get('vc5').engine, engine, '同一个已运行的 engine 就地生效');
+    assert.deepEqual(service.tracker.get('vc5', HIDDEN), admission);
+    const loaded = await invoke(handle, 'tool_list', 'vc5-loaded', { category: 'all', view: 'loaded' });
+    assert.deepEqual(loaded.data.names, [HIDDEN]);
+    assert.equal(loaded.nextAction, zh.t(['nextAction', 'loadedMeansSelected']));
+    const unavailable = await invoke(handle, 'tool_load', 'vc5-error', { names: ['does_not_exist'] });
+    assert.equal(unavailable.error.code, 'TOOL_UNAVAILABLE');
+    assert.equal(unavailable.error.message, zh.t(['error', 'TOOL_UNAVAILABLE']));
 
-    // 重建后入口仍可正常派发（同名重注册未留下坏状态）。
-    handle = await create(host, 'vc5');
-    const listed = await call(host, handle, 'tool_list', 'vc5-list', {});
-    assert.equal(listed.isError, false, '重建后的入口必须可执行');
+    // 语言与类别同时保存，显式覆盖须保留；此后新建但尚未过 pre-step 的会话也用新值。
+    const custom = { title: 'My tools', capabilitySummary: 'Deployment-specific navigation.' };
+    await hotChange(host, { locale: 'en', categoryConfig: { other: custom } });
+    checkDefinitions(en);
+    await checkList(handle, 'vc5-list-custom', en, custom);
+    later = await create(host, 'vc5-later');
+    await checkList(later, 'vc5-new-custom', en, custom);
+    const unload = await invoke(handle, 'tool_unload', 'vc5-unload', { names: [HIDDEN] });
+    assert.deepEqual(unload.data.unloaded, [HIDDEN]);
+    assert.equal(unload.nextAction, en.t(['nextAction', 'unloadNext']));
+    assert.equal(service.tracker.get('vc5', HIDDEN), undefined);
   } finally {
+    await later?.dispose();
     await handle?.dispose();
+    await host.closeServices();
     await host.dispose();
   }
 });

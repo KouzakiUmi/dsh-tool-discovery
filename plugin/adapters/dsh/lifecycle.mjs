@@ -13,14 +13,14 @@
 //   * 掩码 reconcile 的触发点：agent/created（index 层调用 ensureMask）、
 //     tool_load/unload 之后、tools/change、agent/pre-step。本模块只做
 //     session 级事实，agent 级掩码在 mask.mjs。
-import { createDiscoveryEngine, CORE_TOOL_NAMES, DomainError, PROTOCOL_VERSION } from '../../domain/index.mjs';
+import { createDiscoveryEngine, createText, CORE_TOOL_NAMES, DomainError, PROTOCOL_VERSION } from '../../domain/index.mjs';
 import { resolveAlwaysVisible } from './config.mjs';
 import { toolView, viewWithoutRestriction } from './restriction-view.mjs';
 
 /**
  * @param {{ctx:any, registry:any, config:any, clock:any, random:any, log?:Function,
  *          tracker:any, mask:any, viewFor?:(scope:any)=>any,
- *          getAlwaysVisible?:()=>readonly string[],
+ *          getText?:()=>ReturnType<typeof createText>, getAlwaysVisible?:()=>readonly string[],
  *          getInitialToolsEnabled?:()=>boolean|{get():boolean},
  *          getRespectAlwaysVisible?:()=>boolean|{get():boolean},
  *          getPresetTools?:(agentScope:any)=>readonly string[],
@@ -28,6 +28,7 @@ import { toolView, viewWithoutRestriction } from './restriction-view.mjs';
  */
 export function createLifecycle(deps) {
   const { ctx, registry, config, clock, random, tracker, mask, log = () => {} } = deps;
+  const getText = deps.getText ?? (() => createText(config.locale));
   /** sessionId → runtime */
   const sessions = new Map();
   // 阻止在途组装复活已销毁的 runtime。
@@ -161,13 +162,14 @@ export function createLifecycle(deps) {
   function engineConfigFor(scope, sessionId, bindings, alwaysNames) {
     return {
       protocolVersion: PROTOCOL_VERSION,
-      categoryConfig: config.categoryConfig,
-      locale: config.locale,
+      // 传读取器而非 locale 快照，已有会话的下一次调用也能读到本激活的语言。
+      getText,
+      categoryConfig: deps.getCategoryConfig?.() ?? config.categoryConfig,
       entryToolNames: [...registry.entryNames],
       frameworkToolNames: [...registry.frameworkRetained],
       alwaysToolNames: [...alwaysNames],
-      tolerantLoadProtected: config.tolerantLoadProtected !== false,
-      budgets: config.budgets,
+      tolerantLoadProtected: deps.getTolerantLoadProtected?.() ?? config.tolerantLoadProtected,
+      budgets: typeof deps.getBudgets === 'function' ? deps.getBudgets() : config.budgets,
       bindings,
       clock,
       random,
@@ -392,7 +394,7 @@ export function createLifecycle(deps) {
     const runtime = sessions.get(sessionId);
     if (runtime === undefined) return;
     if (!runtime.disposedSignal.signal.aborted) {
-      runtime.disposedSignal.abort(new DomainError('STATE_NOT_READY', 'Tool discovery session disposed.'));
+      runtime.disposedSignal.abort(new DomainError('STATE_NOT_READY', getText().t(['detail', 'sessionDisposed'])));
     }
     if (runtime.agentScope && typeof runtime.agentScope === 'object') disposedScopes.add(runtime.agentScope);
     runtime.engine.destroySession(sessionId);
@@ -437,7 +439,7 @@ export function createLifecycle(deps) {
       const runtime = sessions.get(session.id);
       if (runtime !== undefined) return runtime;
       if (scope !== null && typeof scope === 'object' && disposedScopes.has(scope)) {
-        throw new DomainError('STATE_NOT_READY', 'Tool discovery session was disposed; retry the request.');
+        throw new DomainError('STATE_NOT_READY', getText().t(['detail', 'sessionDisposed']));
       }
       return ensureRuntime(session, scope);
     },
@@ -483,9 +485,7 @@ export function createLifecycle(deps) {
 
     dispose() {
       if (!activation.signal.aborted) {
-        activation.abort(new DomainError('STATE_NOT_READY', config.locale === 'zh'
-          ? '工具发现插件已卸载；本次在途请求已停止，请重新发起请求。'
-          : 'Tool discovery activation was disposed; this in-flight request was stopped. Retry the request.'));
+        activation.abort(new DomainError('STATE_NOT_READY', getText().t(['detail', 'activationDisposed'])));
       }
       for (const sessionId of [...sessions.keys()]) disposeSession(sessionId);
     },

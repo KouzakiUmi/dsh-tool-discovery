@@ -15,15 +15,17 @@
 // 范围：只收录**模型每轮真正读到的**文案。代码注释、宿主日志字段、诊断
 // visibility 取值一律不进表——它们不是模型可见面，翻译它们只会制造
 // "两套文案必须同步" 的维护负担而无收益。
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 export const SUPPORTED_LOCALES = Object.freeze(['en', 'zh']);
 
 /** 默认语言。读取宿主设置失败、或出现未知值时使用。 */
 export const DEFAULT_LOCALE = 'en';
 
 const MESSAGES = Object.freeze({
-  // ---- 三个入口的 description 与参数说明 ----
+  // ---- 四个入口的 description 与参数说明 ----
   // 入口的 description 由 adapters/dsh/entries.mjs 从本表读取，**不在那边硬编码**；
-  // 改动入口的行为边界（分页、候选集、批量、无卸载、下一轮生效）时，这里就是唯一同步点。
+  // 改动入口的行为边界（分页、候选集、批量、撤销准入、下一轮披露）时，在这里同步。
   entry: {
     tool_list: {
       description:
@@ -79,7 +81,7 @@ const MESSAGES = Object.freeze({
     STALE_CANDIDATE: 'The candidate definition changed; search again or select the current name.',
     SELECTION_CHANGED: 'The current definition changed during validation; select again.',
     COMPACTION_REQUIRED: 'This name already has a different frozen definition in this cache epoch. Wait for a successful context compaction by the user or DSH, then load again. Retrying or searching again cannot replace the frozen definition.',
-    BUDGET_EXCEEDED: 'Over budget: load fewer tools in this request, or let a successful context compaction (by the user or DSH) free the disclosed set. Already-disclosed tools are never evicted to make room.',
+    BUDGET_EXCEEDED: 'Reduce the request size or review the configured limits. If the active tool limit is full, use tool_unload for tools you no longer need.',
     STATE_NOT_READY: 'Session state is not ready yet.',
     TOOL_EPOCH_UPDATED: 'Context compaction updated the tool epoch. Please resend or retry this message.',
     TOOL_NOT_LOADED: 'This tool was not explicitly loaded in this session.',
@@ -145,10 +147,13 @@ const MESSAGES = Object.freeze({
     clockRequired: 'clock is required.',
     randomRequired: 'random is required.',
     missingSessionIdentity: 'Missing session identity (must be supplied by the host).',
+    sessionDisposed: 'Tool discovery session was disposed; retry the request.',
+    activationDisposed: 'Tool discovery activation was disposed; this in-flight request was stopped. Retry the request.',
     operationIdRequired: 'operationId must be supplied by the host.',
     protectedNotLoadable: 'Entry and always-visible tools cannot be loaded.',
     protectedNotUnloadable: 'Entry and always-visible tools cannot be unloaded.',
-    modelUnloadDisabled: 'Unloading is not available: loaded tools stay disclosed until the context is compacted. Load another tool instead.',
+    modelUnloadDisabled: 'To unload tools, call tool_unload with their exact names, not tool_load with an unload action.',
+    unloadNeedsNames: 'tool_unload requires a non-empty names array.',
     candidateRevisionConflict: 'Two candidates for the same tool carry conflicting revisions.',
     nothingToLoad: 'Nothing matched the load request.',
     duplicateRefConflict: 'The same ref was given conflicting revisions.',
@@ -200,7 +205,7 @@ const MESSAGES = Object.freeze({
     pickCandidateThenLoad: 'If loaded=true, use the tool only when its schema is already visible; otherwise wait for the next request. Load other chosen refs in one batch (revision optional).',
     rewriteOrBrowse: 'Rewrite the query, or browse names with tool_list.',
     callNextRequest: 'Once you see the tool schema next request, call the tool.',
-    unloadNext: 'The next request will remove these tools.',
+    unloadNext: 'Use tool_load before using any unloaded tool again.',
   },
 
   // ---- 类别卡片标题与摘要 ----
@@ -270,7 +275,7 @@ const MESSAGES_ZH = Object.freeze({
     STALE_CANDIDATE: '候选定义已变化，请重新检索或显式选择当前名称。',
     SELECTION_CHANGED: '验证期间当前定义已变更，请重新选择。',
     COMPACTION_REQUIRED: '本缓存周期内，该名称已冻结披露过不同定义。请等待用户或 DSH 成功压缩上下文后再加载；重试或重新搜索不能替换冻结定义。',
-    BUDGET_EXCEEDED: '已超出预算上限：请减少本次新增的工具数量，或等待一次成功的上下文压缩（由用户或 DSH 触发）释放已披露集合；已披露的工具不会为了腾出预算而被淘汰。',
+    BUDGET_EXCEEDED: '请缩小本次请求或检查已配置的预算上限。如果已用满活跃工具配额，可用 tool_unload 卸载不再需要的工具。',
     STATE_NOT_READY: '会话状态尚未就绪。',
     TOOL_EPOCH_UPDATED: '工具周期因上下文压缩已更新，请重新发送或重试本条消息即可。',
     TOOL_NOT_LOADED: '该工具未在当前会话中显式加载。',
@@ -325,10 +330,13 @@ const MESSAGES_ZH = Object.freeze({
     clockRequired: 'clock 必填。',
     randomRequired: 'random 必填。',
     missingSessionIdentity: '缺少会话身份(必须由宿主传入)。',
+    sessionDisposed: '工具发现会话已释放，请重新发起请求。',
+    activationDisposed: '工具发现插件已卸载；本次在途请求已停止，请重新发起请求。',
     operationIdRequired: 'operationId 必须由宿主提供。',
     protectedNotLoadable: '入口与常驻工具不可被加载。',
     protectedNotUnloadable: '入口与常驻工具不可被卸载。',
-    modelUnloadDisabled: '不支持卸载：已加载的工具会持续披露到上下文被压缩为止，请改用加载其它工具。',
+    modelUnloadDisabled: '要卸载工具，请按精确名称调用 tool_unload，而不是给 tool_load 传入 unload 操作。',
+    unloadNeedsNames: 'tool_unload 需要非空的 names 数组。',
     candidateRevisionConflict: '同一工具的候选 revision 冲突。',
     nothingToLoad: '没有可加载的项。',
     duplicateRefConflict: '重复 ref 的 revision 冲突。',
@@ -376,7 +384,7 @@ const MESSAGES_ZH = Object.freeze({
     pickCandidateThenLoad: 'loaded=true 时，当前工具表已出现其 schema 才可直接调用，否则等下一轮；无需重复加载。其它选定候选按 ref 批量加载（revision 可省略）。',
     rewriteOrBrowse: '改写 query，或用 tool_list 浏览名称。',
     callNextRequest: '下一轮看到工具 schema 后，再调用原工具。',
-    unloadNext: '下一轮请求将移除这些工具。',
+    unloadNext: '再次使用已卸载的工具前，请先用 tool_load 重新加载。',
   },
   categories: {
     files: { title: '文件', summary: '定位、读取、检索并修改工作区文件。' },
@@ -453,30 +461,25 @@ export function createText (locale) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// 激活期语言绑定。
-//
-// 纯校验函数（catalog/protocol/budgets/list/skills）不接受 locale 参数——它们
-// 到处 throw，逐层加参数会污染整条签名链。插件在一个 profile 下只激活一次、
-// 语言也随之固定，故在此绑定一次，adapter 激活时调用 setDomainLocale()。
-//
-// 这是有意的取舍，不是省事：代价是这些函数不再对 locale 无状态。测试必须
-// 在两种语言下各跑一遍（见 tests/unit/locale.test.mjs），一旦将来需要
-// per-session 语言，就必须把 text 改成显式参数。
-let currentText = createText(DEFAULT_LOCALE)
+// 一次请求（含排队的 load/unload）只使用一份不可变语言快照。校验器保留已有签名；
+// 并行的另一条调用、另一 Loader 的热改都不会改变本次回执的错误文案或字节度量。
+const requestText = new AsyncLocalStorage()
+let defaultText = createText(DEFAULT_LOCALE)
+const currentText = () => requestText.getStore() ?? defaultText
 
-/** 激活期设置语言。由 adapter 的 apply 调用一次。 */
-export function setDomainLocale (locale) {
-  currentText = createText(locale)
+/** 只供内核划定调用边界，不安装长期句柄、不改变进程默认语言。 */
+export function withDomainText (text, fn, ...args) {
+  return requestText.run(text, fn, ...args)
 }
 
-/** 供纯函数模块使用的文案取值器。 */
-export const domainText = currentTextProxy()
+/** 供没有显式语言的领域调用设置回退语言；宿主激活不应改变这个默认值。 */
+export function setDomainLocale (locale) {
+  defaultText = createText(locale)
+}
 
-function currentTextProxy () {
-  return {
-    get locale () { return currentText.locale },
-    t: (path) => currentText.t(path),
-    format: (path, vars) => currentText.format(path, vars),
-  }
+/** 纯函数模块、公用错误与成功回执、完整外壳的预算度量都通过同一语言上下文。 */
+export const domainText = {
+  get locale () { return currentText().locale },
+  t: (path) => currentText().t(path),
+  format: (path, vars) => currentText().format(path, vars),
 }

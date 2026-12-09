@@ -28,7 +28,7 @@ import {
   validateListRequest, validateSearchRequest, validateLoadRequest, validateUnloadRequest,
   okEnvelope, errorEnvelope,
 } from './protocol.mjs';
-import { createText, domainText } from './locale.mjs';
+import { createText, domainText as text, withDomainText } from './locale.mjs';
 import { createState, invalidateTool, removeSelection } from './state.mjs';
 
 const MAX_SUMMARY_CODE_POINTS = 96;
@@ -38,21 +38,29 @@ const REF_BYTE_LENGTH = 16;
 const REF_PLACEHOLDER = `c_${'0'.repeat(REF_BYTE_LENGTH * 2)}`;
 
 export function createDiscoveryEngine(config) {
-  if (!isPlainObject(config)) throw new DomainError('INCOMPATIBLE_COMPOSITION', domainText.t(['detail', 'engineConfigNotObject']));
+  // 独立调用可显式固定语言；宿主传入当前激活自己的文案读取器，不能把别的 Loader
+  // 或已有会话绑到同一份全局快照。无显式配置的 domain 调用仍跟随 setDomainLocale。
+  const pinned = config?.locale === undefined || config.locale === AUTO_LOCALE ? null : createText(config.locale);
+  const getText = pinned ? () => pinned : typeof config?.getText === 'function' ? config.getText : null;
+  return getText ? withDomainText(getText(), buildDiscoveryEngine, config, getText) : buildDiscoveryEngine(config);
+}
+
+function buildDiscoveryEngine(config, getText) {
+  if (!isPlainObject(config)) throw new DomainError('INCOMPATIBLE_COMPOSITION', text.t(['detail', 'engineConfigNotObject']));
   if ((config.protocolVersion ?? PROTOCOL_VERSION) !== PROTOCOL_VERSION) {
-    throw new DomainError('INCOMPATIBLE_COMPOSITION', domainText.t(['detail', 'protocolVersionUnsupported']));
+    throw new DomainError('INCOMPATIBLE_COMPOSITION', text.t(['detail', 'protocolVersionUnsupported']));
   }
   if (config.capabilityKind && config.capabilityKind !== 'native') {
     throw new DomainError('INCOMPATIBLE_PRESENTATION');
   }
   if (!isPlainObject(config.categoryConfig)) {
-    throw new DomainError('INCOMPATIBLE_COMPOSITION', domainText.t(['detail', 'categoryConfigRequired']));
+    throw new DomainError('INCOMPATIBLE_COMPOSITION', text.t(['detail', 'categoryConfigRequired']));
   }
   if (!isPlainObject(config.clock) || typeof config.clock.now !== 'function') {
-    throw new DomainError('INCOMPATIBLE_COMPOSITION', domainText.t(['detail', 'clockRequired']));
+    throw new DomainError('INCOMPATIBLE_COMPOSITION', text.t(['detail', 'clockRequired']));
   }
   if (!isPlainObject(config.random) || typeof config.random.bytes !== 'function') {
-    throw new DomainError('INCOMPATIBLE_COMPOSITION', domainText.t(['detail', 'randomRequired']));
+    throw new DomainError('INCOMPATIBLE_COMPOSITION', text.t(['detail', 'randomRequired']));
   }
 
   // 以下三项是 volatile 配置的运行中镜像：设置页可以在不重挂载插件的前提下改写它们，
@@ -71,8 +79,6 @@ export function createDiscoveryEngine(config) {
   const strictProtectedNames = new Set([...entryNames, ...frameworkNames]);
   let categoryConfig = config.categoryConfig;
 
-  const explicitLocale = config.locale === undefined || config.locale === AUTO_LOCALE ? undefined : config.locale;
-  const text = explicitLocale === undefined ? domainText : createText(explicitLocale);
   const t = (path) => text.t(path);
   const listEnvelope = (data, nextKey) => okEnvelope('tool_list', 'list', data, text.t(['nextAction', nextKey]));
   const measureListPage = (view, category, nextKey) => (page) => jsonBytes(listEnvelope(
@@ -100,10 +106,10 @@ export function createDiscoveryEngine(config) {
 
   function requireState(scope) {
     if (disposed) {
-      throw new DomainError('ENGINE_DISPOSED', undefined, undefined, explicitLocale);
+      throw new DomainError('ENGINE_DISPOSED');
     }
     if (!isPlainObject(scope) || !isNonEmptyString(scope.sessionId)) {
-      throw new DomainError('INCOMPATIBLE_COMPOSITION', t(['detail', 'missingSessionIdentity']), undefined, explicitLocale);
+      throw new DomainError('INCOMPATIBLE_COMPOSITION', t(['detail', 'missingSessionIdentity']));
     }
     let st = sessions.get(scope.sessionId);
     if (!st) {
@@ -145,7 +151,7 @@ export function createDiscoveryEngine(config) {
   const resolveByToolIdSafe = (toolId) => catalog.entries.get(toolId) ?? null;
 
   function failEnvelope(tool, operation, raw) {
-    return errorEnvelope(tool, operation, toDomainError(raw, explicitLocale));
+    return errorEnvelope(tool, operation, toDomainError(raw));
   }
 
   const api = {
@@ -173,8 +179,7 @@ export function createDiscoveryEngine(config) {
             throw new DomainError(
               'BUDGET_EXCEEDED',
               text.format(['detail', 'bytesOverBudget'], { what: `state view (${bytes} bytes > ${maxBytes})` }),
-              { bytes, maxBytes },
-              explicitLocale,
+               { bytes, maxBytes },
             );
           }
           return okEnvelope('tool_list', 'list', fitted, text.t(['nextAction', 'stateViewNoHidden']));
@@ -296,7 +301,7 @@ export function createDiscoveryEngine(config) {
         const keep = fitPrefixLength(count, budgets.maxSearchResultBytes,
           (n) => jsonBytes(envelopeFor([], n)), (i) => jsonBytes(cardAt(i)));
         if (keep < 0 || (count > 0 && keep === 0)) {
-          throw new DomainError('BUDGET_EXCEEDED', t(['detail', 'candidateCardOverByteBudget']), undefined, explicitLocale);
+          throw new DomainError('BUDGET_EXCEEDED', t(['detail', 'candidateCardOverByteBudget']));
         }
         const candidates = Array.from({ length: keep }, (_, i) => cardAt(i));
         for (const card of candidates) {
@@ -319,16 +324,16 @@ export function createDiscoveryEngine(config) {
       return queuedLock.run(() => {
         try {
           if (disposed) {
-            throw new DomainError('ENGINE_DISPOSED', undefined, undefined, explicitLocale);
+            throw new DomainError('ENGINE_DISPOSED');
           }
           if (locks.get(scope.sessionId) !== queuedLock) {
-            throw new DomainError('STATE_NOT_READY', undefined, undefined, explicitLocale);
+            throw new DomainError('STATE_NOT_READY');
           }
           const st = requireState(scope);
           const req = validateLoadRequest(raw, budgets);
           return api.handleLoadLocked(req, st, scope, raw);
         } catch (e) {
-          return { response: errorEnvelope('tool_load', 'load', toDomainError(e, explicitLocale)), admitted: null };
+          return { response: failEnvelope('tool_load', 'load', e), admitted: null };
         }
       });
     },
@@ -346,17 +351,17 @@ export function createDiscoveryEngine(config) {
       for (const item of /** @type {any[]} */ (req.candidates ?? [])) {
         const rec = refStore.resolve(item.ref, scope.sessionId, eligibilityGeneration, clock.now());
         const entry = catalog.entries.get(rec.toolId);
-        if (!entry) throw new DomainError('CANDIDATE_UNAVAILABLE', undefined, undefined, explicitLocale);
+        if (!entry) throw new DomainError('CANDIDATE_UNAVAILABLE');
         const expectedRevision = item.revision ?? rec.revision;
         if (byToolId.has(entry.toolId) && byToolId.get(entry.toolId) !== expectedRevision) {
-          throw new DomainError('INVALID_ARGS', t(['detail', 'candidateRevisionConflict']), undefined, explicitLocale);
+          throw new DomainError('INVALID_ARGS', t(['detail', 'candidateRevisionConflict']));
         }
-        if (entry.revision !== expectedRevision) throw new DomainError('STALE_CANDIDATE', undefined, undefined, explicitLocale);
+        if (entry.revision !== expectedRevision) throw new DomainError('STALE_CANDIDATE');
         if (entryNames.has(entry.name) || frameworkNames.has(entry.name)) {
-          throw new DomainError('INVALID_ARGS', t(['detail', 'protectedNotLoadable']), undefined, explicitLocale);
+          throw new DomainError('INVALID_ARGS', t(['detail', 'protectedNotLoadable']));
         }
         if (alwaysNames.has(entry.name) && !tolerantLoadProtected) {
-          throw new DomainError('INVALID_ARGS', t(['detail', 'protectedNotLoadable']), undefined, explicitLocale);
+          throw new DomainError('INVALID_ARGS', t(['detail', 'protectedNotLoadable']));
         }
         if (byToolId.has(entry.toolId)) continue;
         byToolId.set(entry.toolId, expectedRevision);
@@ -365,19 +370,19 @@ export function createDiscoveryEngine(config) {
 
       for (const name of /** @type {string[]} */ (req.names ?? [])) {
         if (entryNames.has(name) || frameworkNames.has(name)) {
-          throw new DomainError('INVALID_ARGS', t(['detail', 'protectedNotLoadable']), undefined, explicitLocale);
+          throw new DomainError('INVALID_ARGS', t(['detail', 'protectedNotLoadable']));
         }
         if (alwaysNames.has(name) && !tolerantLoadProtected) {
-          throw new DomainError('INVALID_ARGS', t(['detail', 'protectedNotLoadable']), undefined, explicitLocale);
+          throw new DomainError('INVALID_ARGS', t(['detail', 'protectedNotLoadable']));
         }
         const entry = resolveByName(catalog, name);
-        if (!entry) throw new DomainError('TOOL_UNAVAILABLE', undefined, undefined, explicitLocale);
+        if (!entry) throw new DomainError('TOOL_UNAVAILABLE');
         if (byToolId.has(entry.toolId)) continue;
         byToolId.set(entry.toolId, entry.revision);
         resolved.push({ entry, source: 'name' });
       }
 
-      if (resolved.length === 0) throw new DomainError('INVALID_ARGS', t(['detail', 'nothingToLoad']), undefined, explicitLocale);
+      if (resolved.length === 0) throw new DomainError('INVALID_ARGS', t(['detail', 'nothingToLoad']));
 
       // 锁定资格代次：解析与复核之间目录若被刷新，整批失败。
       const genAtStart = eligibilityGeneration;
@@ -387,28 +392,26 @@ export function createDiscoveryEngine(config) {
         schemaDigest: r.entry.schemaDigest,
       }));
 
-      const alreadyActive = activeFootprint(st);
-      const fresh = resolved.filter((r) => {
-        if (alwaysNames.has(r.entry.name)) return false;
-        const sel = st.selected.get(r.entry.toolId);
-        if (sel && sel.revision === r.entry.revision) return false;
-        return true;
-      });
-      if (fresh.length > 0) assertActiveBudget(fresh.map((r) => r.entry), alreadyActive, budgets);
+      // 未设活跃限额时无需为每次 load 扫描整份已选集合；纯重复加载也不占新配额。
+      if (budgets.maxActiveTools !== null || budgets.maxActiveSchemaBytes !== null) {
+        const fresh = resolved.filter(({ entry }) => !alwaysNames.has(entry.name)
+          && st.selected.get(entry.toolId)?.revision !== entry.revision);
+        if (fresh.length > 0) assertActiveBudget(fresh.map(({ entry }) => entry), activeFootprint(st), budgets);
+      }
 
       const skills = resolved.filter(({ entry }) => st.selected.get(entry.toolId)?.revision !== entry.revision)
         .map(({ entry }) => projectSkill(entry));
-      assertSkillBudget(skills, budgets.maxSkillBytesPerLoad);
+      if (budgets.maxSkillBytesPerLoad !== null) assertSkillBudget(skills, budgets.maxSkillBytesPerLoad);
 
       if (eligibilityGeneration !== genAtStart) {
-        throw new DomainError('SELECTION_CHANGED', undefined, undefined, explicitLocale);
+        throw new DomainError('SELECTION_CHANGED');
       }
       const rechecked = new Map();
       for (const snap of snapshot) {
         const cur = catalog.entries.get(snap.toolId);
-        if (!cur) throw new DomainError('SELECTION_CHANGED', undefined, undefined, explicitLocale);
+        if (!cur) throw new DomainError('SELECTION_CHANGED');
         if (cur.revision !== snap.revision || cur.schemaDigest !== snap.schemaDigest) {
-          throw new DomainError('SELECTION_CHANGED', undefined, undefined, explicitLocale);
+          throw new DomainError('SELECTION_CHANGED');
         }
         rechecked.set(snap.toolId, cur);
       }
@@ -462,10 +465,10 @@ export function createDiscoveryEngine(config) {
       return queuedLock.run(() => {
         try {
           if (disposed) {
-            throw new DomainError('ENGINE_DISPOSED', undefined, undefined, explicitLocale);
+            throw new DomainError('ENGINE_DISPOSED');
           }
           if (locks.get(scope.sessionId) !== queuedLock) {
-            throw new DomainError('STATE_NOT_READY', undefined, undefined, explicitLocale);
+            throw new DomainError('STATE_NOT_READY');
           }
           const st = requireState(scope);
           const req = validateUnloadRequest(raw);
@@ -475,7 +478,7 @@ export function createDiscoveryEngine(config) {
           // 随后的单独 unload 该名字又变成空操作，撤销永远到不了 admission store。
           for (const name of req.names) {
             if (strictProtectedNames.has(name) || alwaysNames.has(name)) {
-              throw new DomainError('INVALID_ARGS', t(['detail', 'protectedNotLoadable']), undefined, explicitLocale);
+              throw new DomainError('INVALID_ARGS', t(['detail', 'protectedNotUnloadable']));
             }
           }
           // 未选中的名字保持幂等：不进 revoked，也算成功。
@@ -495,10 +498,10 @@ export function createDiscoveryEngine(config) {
           const response = okEnvelope('tool_unload', 'unload', {
             unloaded: revoked,
             takesEffect: 'next_request',
-          }, text.t(['nextAction', 'callNextRequest']));
+          }, text.t(['nextAction', 'unloadNext']));
           return { response, revoked };
         } catch (e) {
-          return { response: errorEnvelope('tool_unload', 'unload', toDomainError(e, explicitLocale)), revoked: null };
+          return { response: failEnvelope('tool_unload', 'unload', e), revoked: null };
         }
       });
     },
@@ -553,7 +556,7 @@ export function createDiscoveryEngine(config) {
     /** 运行中热改类别导航文案（设置页保存不重挂载插件）。 */
     setCategoryConfig(next) {
       if (!isPlainObject(next)) {
-        throw new DomainError('INCOMPATIBLE_COMPOSITION', domainText.t(['detail', 'categoryConfigRequired']));
+        throw new DomainError('INCOMPATIBLE_COMPOSITION', t(['detail', 'categoryConfigRequired']));
       }
       categoryConfig = next;
       return categoryConfig;
@@ -649,5 +652,8 @@ export function createDiscoveryEngine(config) {
       locks.clear();
     },
   };
-  return api;
+  if (!getText) return api;
+  // 只在公开调用边界捕获语言；锁内转调 api.handleLoadLocked 时沿用同一快照。
+  return Object.fromEntries(Object.entries(api).map(([name, method]) =>
+    [name, (...args) => withDomainText(getText(), method, ...args)]));
 }

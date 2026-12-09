@@ -15,7 +15,7 @@ import {
 } from '../../domain/index.mjs'
 import { validateListRequest, validateSearchRequest, validateLoadRequest } from '../../domain/protocol.mjs'
 import { DEFAULT_BUDGETS, CONTROLLED_CATEGORIES } from '../../domain/constants.mjs'
-import { validateConfig } from '../../adapters/dsh/index.mjs'
+import { DEFAULT_CATEGORY_CONFIG, validateConfig } from '../../adapters/dsh/index.mjs'
 
 test('locale 归一化：未知值回落 en，绝不猜测', () => {
   assert.equal(normalizeLocale('en'), 'en')
@@ -138,14 +138,15 @@ test('类别卡随 locale 切换（zh 界面不得显示英文描述）', () => 
   }
 })
 
-test('激活期 categoryConfig 兜底未被破坏', () => {
-  // validateConfig 必须在未部署 categoryConfig 时仍通过；本地化在 apply 里
-  // 叠加。曾因把 `?? DEFAULT_CATEGORY_CONFIG` 删掉而让 35 个组合测试红。
-  assert.doesNotThrow(() => validateConfig({}))
-  assert.doesNotThrow(() => validateConfig({ alwaysVisible: ['read'] }))
-  const cfg = validateConfig({})
-  assert.ok(cfg.categoryConfig && typeof cfg.categoryConfig === 'object',
-    '未部署时必须回落到默认表，而不是 undefined')
+test('缺省类别配置是空覆盖，不能把英文默认文案当作部署指定的文字', () => {
+  const custom = { files: { title: 'Pinned', capabilitySummary: 'Keep this copy.' } }
+  for (const raw of [{}, { categoryConfig: { get: () => ({}) } }]) {
+    assert.deepEqual(validateConfig(raw).categoryConfig, {})
+  }
+  assert.deepEqual(validateConfig({ categoryConfig: custom }).categoryConfig, custom)
+  for (const id of CONTROLLED_CATEGORIES) {
+    assert.deepEqual(DEFAULT_CATEGORY_CONFIG[id], createText('en').category(id), id)
+  }
 })
 
 test('激活期校验错误是英文（宿主日志面向操作者，不是模型）', () => {
