@@ -29,15 +29,17 @@ for (const language of ['typescript', 'python']) test(`PTC ${language}: SDK 与 
   assert.equal(sdkText().includes('fixture_hidden_inherited'), false)
 })
 
-test('Alpha 3 PTC root declares run_code and restricts its live TypeScript SDK bindings', { skip: !ptcRegistry }, async t => {
+// Mount the actual registry and Node runtime in both gates. The first deliberately
+// sends text-only model responses; only the second needs an operational OS sandbox.
+async function setupPtc(t, sessionId, options = {}) {
   const extraServices = [
     ...forkServices().slice(0, 3),
     { id: 'subprocess', name: '@deepseek-ai/dsh-subprocess-local', config: {} },
     { id: 'sandbox-policy', name: '@deepseek-ai/dsh-sandbox-policy', config: {} },
     { id: 'ptc-runtime', name: '@deepseek-ai/dsh-ptc-runtime-node', config: { executionMode: 'per-call', timeoutMs: 10000 } },
   ]
-  const boot = await setup(t, { extraServices })
-  const agent = await agentFor(t, boot, 'ptc-root')
+  const boot = await setup(t, { ...options, extraServices })
+  const agent = await agentFor(t, boot, sessionId)
   const { PtcToolRegistry } = await import(dshModule('@deepseek-ai/dsh-tool-registry-ptc'))
   await agent.ctx.inject(['tools', 'systemPrompt', 'ptcRuntime', 'workingDirectory'], scope => {
     scope.effect(() => new PtcToolRegistry(scope, { name: 'run_code' }).mountRoot())
@@ -50,18 +52,44 @@ test('Alpha 3 PTC root declares run_code and restricts its live TypeScript SDK b
       seenSteps.add(toolStep)
       const sdk = assembly.sections.find(section => section.name === 'tools:sdk')
       assert.ok(sdk, 'PTC root should contribute its SDK section to every model step')
+      assert.ok(sdk.text.includes('tool_load:'), 'the discovery entry must remain a program binding')
       sdkBindings.push(sdk.text.includes('fixture_hidden_inherited:'))
     }
     return next()
   }))
+  return { boot, agent, sdkBindings }
+}
+
+test('PTC declarations: the next generated SDK follows the live mask without launching a worker', { skip: !ptcRegistry }, async t => {
+  const initial = { alwaysVisible: [], respectAlwaysVisible: true, alwaysAllowPresetTools: false }
+  const { boot, agent, sdkBindings } = await setupPtc(t, 'ptc-declarations', { adapterSchema: true, adapter: initial })
+  const entry = boot.adapterEntryState()
+  const fiber = entry.fiber
+  for (const [i, names] of [[], ['fixture_hidden_inherited'], []].entries()) {
+    if (i > 0) {
+      await entry.update({ config: { ...initial, alwaysVisible: names } })
+      await boot.loader.await()
+      assert.equal(entry.fiber, fiber)
+    }
+    queueResponse({ text: 'observe declarations only' })
+    await turn(agent)
+    assert.deepEqual(namesAt(i), ['run_code'])
+  }
+  assert.deepEqual(sdkBindings, [false, true, false])
+  assert.equal(store.bodyCalls.length, 0)
+})
+
+test('PTC worker: sandboxed TypeScript loads, uses and unloads a live SDK binding', { skip: !ptcRegistry }, async t => {
+  const { boot, agent, sdkBindings } = await setupPtc(t, 'ptc-root')
   queueResponse({ toolCalls: [call('ptc-load', 'run_code', { description: 'Load a test tool', code: 'console.log(await tools.tool_load({names:["fixture_hidden_inherited"]}))' })] })
   queueResponse({ toolCalls: [call('ptc-use', 'run_code', { description: 'Invoke the admitted test tool', code: 'console.log(await tools.fixture_hidden_inherited({text:"approved by discovery"}))' })] })
   queueResponse({ toolCalls: [call('ptc-unload', 'run_code', { description: 'Unload the test tool', code: 'console.log(await tools.tool_unload({names:["fixture_hidden_inherited"]}))' })] })
   queueResponse({ text: 'done' })
   await turn(agent)
   for (const i of [0, 1, 2, 3]) assert.deepEqual(namesAt(i), ['run_code'])
+  // Surface sandbox or guard errors directly instead of an unexplained body-count mismatch.
+  for (const id of ['ptc-load', 'ptc-use', 'ptc-unload']) assert.equal(resultFor(agent, id).isError, false, textOf(resultFor(agent, id)))
   assert.equal(store.bodyCalls.filter(call => call.name === 'fixture_hidden_inherited').length, 1)
   assert.equal(boot.ctx.get('progressiveDiscovery').tracker.get(agent.session.id, 'fixture_hidden_inherited'), undefined)
-  for (const id of ['ptc-load', 'ptc-use', 'ptc-unload']) assert.equal(resultFor(agent, id).isError, false, textOf(resultFor(agent, id)))
   assert.deepEqual(sdkBindings, [false, true, true, false])
 })
