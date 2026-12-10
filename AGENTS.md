@@ -4,7 +4,7 @@
 
 本项目为 DSH 提供渐进式工具发现：模型只有 `tool_list`、`tool_search`、`tool_load` 三个入口，不能主动卸载。执行门禁不替代宿主注册表、审批、沙箱或派发。
 
-现行行为以 [当前实现契约](plugin/docs/00-current-contract.md) 为入口；0.2.2-rc.1+ 的重设计规格见 [14-rc1-redesign](plugin/docs/14-rc1-redesign.md)。历史协议文档中的旧默认值与展示模式不得直接作为当前需求。
+现行行为以 [当前实现契约](plugin/docs/00-current-contract.md) 为入口；[14-rc1-redesign](plugin/docs/14-rc1-redesign.md) 是 v0.6（协议 v3）的历史设计记录，不是现行规格。历史协议文档中的旧默认值与展示模式不得直接作为当前需求。
 
 ## 架构与关键取舍
 
@@ -13,7 +13,7 @@
 - 掩码 allow-list = 三个入口 + frameworkRetained + alwaysVisible（含 preset/核心自证）+ admitted 名，经 `restrictableNames` 过滤。换掩码先装新再解除旧；自注册且不可遮的工具默认也要 admission。
 - 生效边界 `disabledPresets`（默认 `["minimal"]`，`[]` = 全开）：命中时改 `restrict({deny: ENTRY_TOOL_NAMES})`，只隐藏和拒绝三个入口；其余名字按原宿主行为。判定读 `agentPresets.composedPreset(agent.ctx)`，读不到按正常流程。
 - volatile 配置热改的唯一同步点是 **`loader/volatile-update`**：宿主的 volatile 写入不重挂载插件，只原地更新引用并 emit 该事件；而 `agent/pre-step` 在本步 `tools.resolve()`/`systemPrompt.assemble()` **之后**才触发，只靠它重算会让该步的声明、toolSet 与 guard 三套状态撕裂（停用切换会死锁）。可热改字段：`alwaysVisible`、`initialToolsEnabled`、`alwaysAllowPresetTools`、`gateOwnScopeTools`、`disabledPresets`、`tolerantLoadProtected`、`respectAlwaysVisible`、`budgets`、`locale`（重建入口 definition）、`categoryConfig`；`frameworkRetained` 保持非 volatile（只读，经 volatile 节点 meta 通道下发）。宿主在 apply 前已按 schema 解析，`validateConfig` 必须解包这些字段的 `{get()}` 引用。
-- admission 由 `storageDomain` 服务持久化（best-effort）：按会话完整快照，rc.1 撤空用 `table.delete()`；晚 seed 合并本地 touched/撤销墓碑，排队写入等待 open，卸载排空写链再 close。持续 I/O 错误不能承诺撤权跨重启已落盘。resume 按会话重读并按 schemaDigest 对齐，不符丢弃；创建即 ready。
+- admission 由 `storageDomain` 服务持久化（best-effort）：按会话完整快照，rc.1 撤空用 `table.delete()`；晚 seed 合并本地 touched/撤销墓碑，排队写入等待 open，卸载排空写链再 close。持续 I/O 错误不能承诺撤权跨重启已落盘。resume 按会话重读，按名字、toolId 归属与 schemaDigest 对齐，不符丢弃；创建即 ready。
 - 执行门禁只增拒绝：admitted 且 digest 与当前目录一致才放行；目录外且 non-restrictable 的 own-scope 名字放行（宿主语义兜底）。入口名被同名覆盖即拒绝该名执行。runtime 缺失（异常态，如 warmup 失败）时对**不可遮**的 own-scope 名字 fail-closed——它们是宿主遮不住、只能靠准入拦的那一面。
 - 目录边界隔离畸形定义：宿主 `register()` 接受 `parameters` 非普通对象的定义，domain 会拒绝；适配层在 registry 处跳过并记一次日志，`onRegistryChange` 逐会话隔离，避免一个坏绑定让所有新会话建不起来、并中断刷新链。
 - 输入形状判定只保留一套口径：字段按"是否给出有效值"判定（空数组、纯空白字符串不算给出；候选 `revision` 的 `null`/空串不算断言），协议校验与执行门禁共用同一判定。

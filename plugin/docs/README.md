@@ -1,6 +1,6 @@
 # DSH Tool Discovery · 文档导航
 
-更新日期：2026-12-10。本文对应未发布的三入口协议 v4；GitHub 构建、npm 正式版和本地工作树分别核验。
+更新日期：2026-12-11。本文对应未发布的三入口协议 v4；GitHub 构建、npm 正式版和本地工作树分别核验。
 这里记录**当前工作区实现**；不根据版本号推断 npm 最新版、STORE 收录、在线 Profile 或 GUI 已生效。
 
 ## 1. 先读什么
@@ -62,7 +62,7 @@
 2. **验证证据**：记录实际命令、退出码、版本、快照与未覆盖项。portable、host-bound、composition、真实 provider/DOM 是不同层。
 3. **分发与运行状态**：源码提交、GitHub 构建资产、npm、STORE、Profile 安装与在线 GUI 相互独立；需要各自的实际证据。
 
-此工作树协议版本是 `4`，包 manifest 仍为 `0.7.3`（未发布此改动）。`engines.dsh >=0.2.2-rc.1`；`dshReleases` 将 rc.1 和 Alpha 3 标为 `compatible`，不以本地 Alpha 4 部分测试扩大声明。安装准入范围不是逐版本兼容测试。
+此工作树协议版本是 `4`，包 manifest 为 `0.8.0`（未发布此改动）。`engines.dsh >=0.2.2-rc.1`；`dshReleases` 将 rc.1 和 Alpha 3 标为 `compatible`，不以本地 Alpha 4 部分测试扩大声明。安装准入范围不是逐版本兼容测试。
 
 ## 5. 验证前提与公开边界
 

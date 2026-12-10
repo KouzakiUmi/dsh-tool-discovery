@@ -52,7 +52,12 @@ export function wireOfDefinition(definition) {
   });
 }
 
-/** scope 键：global 层或某个 agent 的自有层。 */
+/**
+ * scope 键：global 层或某个 agent 的自有层。
+ * 宿主 agent id 即会话 id（dsh-agent-loop `initializeAgent` 取 `session.id`，
+ * rc.1 / alpha.3 / alpha.4 一致），冷恢复后不变；遮蔽型绑定的 toolId 不随重启漂移，
+ * resume 的 toolId 归属校验因此不会误丢同一会话的准入。
+ */
 export function scopeKeyOf(scope) {
   return scope === undefined || scope === null ? 'global' : `agent:${scope.id}`;
 }

@@ -32,7 +32,9 @@ what is verified, what is unverified, and what this version refuses to support â
 - Test the settings panel's single packaged browser factory, not a second model implementation. Keep initial-tool toggles and restoration of defaults; editing a live budget preserves hidden legacy values rather than rewriting them.
 - Keep historical initial-budget fields readable through `./domain` and in existing profiles, but stop presenting them as enforced settings. A skill-card byte limit is still available to standalone consumers; DSH does not supply skill cards. `maxInitialCategories` limits `tool_list` pages, not the first request.
 - `BUDGET_EXCEEDED` keeps its code; its `recovery` changes from `reduce_batch_or_wait_for_compaction` to `reduce_request_or_review_limits`. Split oversized batches; for a full active set, change the cap or start a separate session. Context compaction never clears admissions.
-- Update the real-host test composition for Core `0.2.3-alpha.4`'s split Session services without dropping the rc.1 setup. Test real Session resume and SDK projection separately from OS-sandboxed PTC execution. Package version and manifest compatibility declarations are unchanged.
+- `COMPACTION_REQUIRED` and `TOOL_EPOCH_UPDATED` remain exported for existing `./domain` consumers, but the current adapter no longer throws them. Their messages drop cache-epoch and compaction wording; `COMPACTION_REQUIRED` recovery changes from `wait_for_successful_compaction` to `review_protocol_version`.
+- Remove the unused `loadAction` locale key and the stale `locale` parameter from the guard JSDoc; document the host agent-id/session-id invariant that durable resume relies on.
+- Update the real-host test composition for Core `0.2.3-alpha.4`'s split Session services without dropping the rc.1 setup. Test real Session resume and SDK projection separately from OS-sandboxed PTC execution. The source manifest moves to `0.8.0` for this breaking protocol change (not published yet); host compatibility declarations (`engines.dsh`, `dshReleases`) are unchanged.
 
 ## [0.7.3] â€” 2026-12-02
 

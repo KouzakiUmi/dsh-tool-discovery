@@ -321,7 +321,7 @@ DSH profile；但会在被 Git 忽略的 `plugin/fixtures/tmp/` 下创建临时�
 
 ## 获取源码
 
-此工作树的包清单仍写 **`0.7.3`**，但协议 v4 的改动未发布，也不在既有的同版本包内。正式版本及其 provenance 应以
+此工作树的包清单为 **`0.8.0`**（尚未发布）；协议 v4 的改动不在 npm 既有的 `0.7.3` 包内。正式版本及其 provenance 应以
 [registry](https://www.npmjs.com/package/dsh-tool-discovery) 为准，GitHub 构建版存在本身不证明 npm 已发布。
 某次下载究竟带哪个版本，以 tarball 内清单为准，不假设 `main`、Release 名与本文始终一致。
 

@@ -381,7 +381,7 @@ stands.
 
 ## Get the source
 
-The manifest still reads **`0.7.3`**; the protocol v4 changes in this working tree are unreleased and are not part of the existing package of that version. Check npm publication and provenance in
+The manifest reads **`0.8.0`** (unreleased); the protocol v4 changes in this working tree are not part of the existing npm `0.7.3` package. Check npm publication and provenance in
 [the registry](https://www.npmjs.com/package/dsh-tool-discovery); a GitHub build release alone does
 not establish npm availability. Which version a download carries is decided by its tarball manifest,
 not by assuming that `main`, the release name and this document always agree.

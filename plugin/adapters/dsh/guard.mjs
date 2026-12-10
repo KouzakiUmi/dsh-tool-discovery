@@ -23,7 +23,7 @@ import { registeredTool, restrictableToolNames, toolView } from './restriction-v
  *          respectAlwaysVisible?:()=>boolean,
  *          isPresetDisabled?:(agent:any)=>boolean,
  *          controlDefinitions?:Map<string,any>,
- *          locale?:string, log?:Function}} deps
+ *          log?:Function}} deps
  */
 export function createGuard(deps) {
   const { ctx, lifecycle, registry, tracker } = deps;

@@ -1,6 +1,6 @@
 # 05 · 当前状态
 
-更新日期：**2026-12-10**。本文区分尚未发布的协议 v4 工作树与已归档的 v3 运行记录；未用本轮结果更改 manifest 的兼容声明。
+更新日期：**2026-12-11**。本文区分尚未发布的协议 v4 工作树与已归档的 v3 运行记录；manifest 已为 v4 破坏性变更升至 `0.8.0`（未发布），宿主兼容声明未变。
 现行行为见 [00 当前实现契约](<00-current-contract.md>)，验收判据见 [03](<03-implementation-and-acceptance.md>)。
 本文不登记未经重新核验的远端最新发布、STORE 收录或在线安装状态。
 
@@ -10,7 +10,7 @@
 旧文件中的“本轮”“当前宿主”“未发布”“待合并”仅在其取证时点成立，不自动滚动到今天。
 历史记录保留在 [04](<04-runtime-evidence.md>)、[06](<06-rewrite-changelog.md>)、[07](<07-lifecycle-recovery-coverage.md>)、[08](<08-trusted-epoch-baselines.md>)、[10](<10-store-compatibility.md>)、[11](<11-code-review-findings.md>) 与私有证据中。
 
-**版本坐标**：本源码 manifest 仍为 `0.7.3`，发现协议为 `4`；包版本、协议号、宿主版本和本地分支是不同坐标。本次未发布或安装。
+**版本坐标**：本源码 manifest 为 `0.8.0`（未发布），发现协议为 `4`；包版本、协议号、宿主版本和本地分支是不同坐标。本次未发布或安装。
 
 ### 0.1 版本与兼容
 
@@ -34,6 +34,25 @@
 | `npm run check:quality`；质量工装测试 | 私有冻结样本 `heldout.queries.json` 不在此检出，验证器退出 1；工装 14 通过、1 项因同一输入缺失失败。未重标样本，也不提供检索评分。 |
 
 专项覆盖：旧模型操作无副作用、下一步才给执行权、同名同 wire 换版、合法环境包装、隔离的非本地环境（传输打开次数 0）、迟到回执、归属变化后的重新加载、真实会话恢复与 fork 隔离。本轮没有在线 GUI、真实远端执行、真实 provider、token/时延收益或完整 rc.1 复跑的证据；不扩大版本兼容声明。
+
+### 修复轮验收（2026-12-11，未发布 v4，manifest 0.8.0）
+
+独立只读交叉评审（子代理，静态审查 `main..e1acffe`）已完成：代码层无阻塞项，上一轮记录的「交叉核验未完成」自此补齐静态部分。本轮按其发现修复文档与小项（CHANGELOG 错误码补记、AGENTS/00 的 14 号文档历史定位、resume 对齐键、locale 死键与 guard JSDoc），manifest 升 `0.8.0`（未发布），并自建锚点补齐兼容与渲染的运行时证据。
+
+锚点为官方 npm 包新装：`.probe/install-root-rc1`（Core `0.2.2-rc.1`）、`.probe/install-root-alpha3`（Core `0.2.3-alpha.3`）、`.probe/install-root-alpha4`（Core `0.2.3-alpha.4`），各装 `react@19.2.8` + `react-reconciler@0.32.0`；`probe-host` 全部通过。Node `v24.22.3`；未修改 `/opt/dsh` 宿主安装。
+
+| 锚点 | 单测 | 组合 |
+|---|---|---|
+| rc.1 | **533/533 通过**，0 跳过 | **96 通过、0 失败、7 跳过**（跳过均按版本或 executor 路径门控） |
+| alpha.3 | **533/533 通过**，0 跳过 | **97 通过、1 失败、5 跳过** |
+| alpha.4 | **533/533 通过**，0 跳过 | **100 通过、1 失败、2 跳过** |
+
+- 四组真实 React 渲染断言（C-U22/23/24/27）与设置宿主 schema 用例在三个锚点都实际执行并通过，补齐上一轮渲染缺口。
+- alpha.3/alpha.4 的唯一失败相同：真实 `run_code` worker 因本机（Android proot）无可用只读沙箱后端被宿主 fail-closed 拒绝；rc.1 的对应用例按 executor 路径跳过。不是插件回归，未降级重跑。
+- 旧宿主对入口 `environment` 字段的容忍由「发现入口的执行位置仅为可选定义元数据」用例在 rc.1/alpha.3 实测通过；Alpha 4 switch 三用例在旧宿主按版本门控跳过、在 alpha.4 实测通过。兼容声明维持 rc.1 + alpha.3，不扩大。
+- 评审 B6（遮蔽型准入冷恢复漂移）前提不成立：三个宿主的 `dsh-agent-loop initializeAgent` 均取 `id = session.id`（rc.1:1457 / alpha.3:1462 / alpha.4:1522），resume 走同一会话 id；已把该不变量记入 `registry.mjs` 的 `scopeKeyOf` 注释。
+- `npm run check` 通过（identity + 259 条相对链接）；`check:quality` 仍因私有冻结样本不在检出退出 1，与上一轮相同。
+- 仍未覆盖：真实 provider、在线 GUI、Profile 安装、真实沙箱内 `run_code` 执行，以及三个锚点之外的版本。
 
 ### 0.3 历史运行证据（2026-12-02，0.7.3 / 协议 v3）
 
