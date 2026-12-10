@@ -5,15 +5,8 @@ import { utf8Bytes } from './canonical.mjs';
 import { DomainError } from './errors.mjs';
 import { isPlainObject } from './util.mjs';
 
-// --- i18n shim (added by the message migration) ---------------------------
-// These validators are pure and take no locale argument. The plugin resolves
-// one locale per activation, so bind the text accessor once here rather than
-// threading it through every signature. setLocaleForDomain() is called by the
-// adapter at activation; tests call it directly to exercise both languages.
-import { domainText } from './locale.mjs';
-const text = domainText;
-const t = (path) => text.t(path);
-
+import { domainText as text } from './locale.mjs';
+const t = text.t;
 
 const FORBIDDEN_SKILL_KEYS = Object.freeze(['parameters', 'schema', 'description', 'examples']);
 

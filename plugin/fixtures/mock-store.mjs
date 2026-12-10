@@ -6,18 +6,12 @@ export const store = {
   script: [],
   /** 实际进入工具 body 的调用记录（body 副作用计数证据）。 */
   bodyCalls: [],
-  /** tool_search 披露的短期候选引用：sessionId -> Map(ref -> { name, revision, toolId })。 */
-  searchRefs: new Map(),
-  /** 脚本化的 approval/request 应答（'allowed-once' | 'rejected' | 'cancelled' | 'unavailable'）。 */
-  approvalOutcomes: [],
   /** 可选的**响应闸门队列**：第 N 个闸门拦住第 N 次 stream 的响应回放（见 holdNextResponse）。 */
   responseGates: [],
   reset () {
     this.requests.length = 0
     this.script.length = 0
     this.bodyCalls.length = 0
-    this.approvalOutcomes.length = 0
-    this.searchRefs.clear()
     this.responseGates.length = 0
   },
   bodyCount (callId) {

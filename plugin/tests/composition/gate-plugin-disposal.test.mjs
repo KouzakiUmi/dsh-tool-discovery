@@ -1,4 +1,4 @@
-// rc.1 真 Loader/fiber 生命周期：释放 runtime、tracker、mask 和四入口；晚完成的
+// 真 Loader/fiber 生命周期：释放 runtime、tracker、mask 和三个入口；晚完成的
 // storage open/put 不得复活旧 runtime。旧 journal/ledger、恢复请求屏障没有等价
 // 子系统，改测 admission 资源与在途 waterfall 释放后不会重建旧 runtime。
 // 不要求卸载时取消宿主请求：卸载的契约是解除本插件掩码/guard、恢复宿主默认行为。

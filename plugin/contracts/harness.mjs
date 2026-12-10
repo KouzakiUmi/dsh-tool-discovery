@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { dshModule, hasDshModule, installBaseUrl, fixtureFileUrl, installRoot, sessionServiceModules } from './install-resolver.mjs'
+import { dshModule, hasDshModule, installBaseUrl, installRoot, sessionServiceModules } from './install-resolver.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const FIXTURES_DIR = path.resolve(HERE, '..', 'fixtures')
@@ -31,16 +31,6 @@ export function serviceEntries (persistenceRoot) {
     { id: 'llm', name: '@deepseek-ai/dsh-llm', config: {} },
     { id: 'agents', name: '@deepseek-ai/dsh-agent', config: {} },
     { id: 'agent-loop', name: '@deepseek-ai/dsh-agent-loop', config: { maxParallelToolCalls: 1, agents: [] } }
-  ]
-}
-
-/** fixture entry（file URL 导入工作区模块）。frameworkRetained 为可信显式配置。 */
-export function fixtureEntries () {
-  return [
-    { id: 'fx-mock-provider', name: fixtureFileUrl(path.join(FIXTURES_DIR, 'mock-provider.mjs')), config: {} },
-    { id: 'fx-inherited-tools', name: fixtureFileUrl(path.join(FIXTURES_DIR, 'inherited-tools.mjs')), config: {} },
-    { id: 'fx-scope-tools', name: fixtureFileUrl(path.join(FIXTURES_DIR, 'scope-tools.mjs')), config: {} },
-    { id: 'fx-control-tools', name: fixtureFileUrl(path.join(FIXTURES_DIR, 'control-tools.mjs')), config: {} }
   ]
 }
 
@@ -98,7 +88,7 @@ async function waitFor (probe, timeoutMs, what) {
  * 装配真实 Loader composition 并等待必需服务可达。
  * @returns {{ ctx, loader, entries: object[], tmpRoot: string }}
  */
-export async function bootComposition ({ tmpRoot, withFixtures = true, serviceTimeoutMs = 20000 } = {}) {
+export async function bootComposition ({ tmpRoot, serviceTimeoutMs = 20000 } = {}) {
   const { Context } = await import(dshModule('@deepseek-ai/cordis'))
   const { Loader } = await import(dshModule('@deepseek-ai/cordis-plugin-loader'))
   const root = tmpRoot ?? makeTmpRoot('run')
@@ -106,7 +96,7 @@ export async function bootComposition ({ tmpRoot, withFixtures = true, serviceTi
   await ctx.plugin(Loader, { baseUrl: installBaseUrl() })
   const loader = ctx.get('loader')
   if (loader === undefined) throw new Error('loader service not reachable after ctx.plugin(Loader)')
-  const specs = [...serviceEntries(path.join(root, 'sessions')), ...(withFixtures ? fixtureEntries() : [])]
+  const specs = serviceEntries(path.join(root, 'sessions'))
   for (const spec of specs) await loader.create(spec)
   await loader.await()
   await waitFor(() => REQUIRED_SERVICES.every((name) => ctx.get(name) !== undefined), serviceTimeoutMs,

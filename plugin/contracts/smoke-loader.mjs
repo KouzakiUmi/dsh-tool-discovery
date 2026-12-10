@@ -42,7 +42,7 @@ let tmpRoot
 let ctx
 let loader
 try {
-  const booted = await bootComposition({ withFixtures: false })
+  const booted = await bootComposition()
   ctx = booted.ctx
   loader = booted.loader
   tmpRoot = booted.tmpRoot

@@ -1,11 +1,12 @@
 // rc.1 设置门禁：真实 Schema + Loader + agent + mock provider，测试私有存储。
-// SG1–5 保留配置解析、替换语义、四入口、活目录与新会话采用；SG8–10 保留预算形状/默认值。
+// SG1–5 保留配置解析、替换语义、三入口、活目录与新会话采用；SG8–10 保留预算形状/默认值。
 // 旧 SG5 frozen wire、SG6/7 canonical/可信周期/压缩换名单无等价目标：这些子系统已删除。
 // SG6/7 改测有效目标：真实自动/手动压缩不撤 admission、不阻断主请求、不回写已发送声明。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dshModule } from '../../contracts/install-resolver.mjs';
 import { bootAdapterComposition, liveConfigOf, createNativeTestAgent } from './harness.mjs';
+import { payloadFor } from './rc1-helpers.mjs';
 import { store, queueResponse } from '../../fixtures/mock-store.mjs';
 import { CORE_TOOL_NAMES } from '../../domain/core-tools.mjs';
 import { DEFAULT_BUDGETS, OPTIONAL_LIMIT_KEYS, ENTRY_TOOL_NAMES } from '../../domain/index.mjs';
@@ -50,7 +51,7 @@ test('SG1: Config 在首次解析前存在，alwaysVisible 是 volatile 引用',
   assert.deepEqual(live.get(), [...CORE_TOOL_NAMES]);
 });
 
-test('SG2/SG3: 默认核心名单为替换语义；显式 [] 保留四入口但不自动授权隐藏工具', async t => {
+test('SG2/SG3: 显式空名单保留三个入口，不自动授权隐藏工具', async t => {
   store.reset();
   const defaultComp = await boot(t);
   assert.deepEqual(serviceOf(defaultComp).currentAlwaysVisible(), [...CORE_TOOL_NAMES]);
@@ -67,7 +68,7 @@ test('SG2/SG3: 默认核心名单为替换语义；显式 [] 保留四入口但�
   }
 });
 
-test('SG4: 应用活目录包含真实 global/own 工具，排除四入口并随注册/移除刷新', async t => {
+test('SG4: 应用活目录包含真实 global/own 工具，排除三个入口并随注册/移除刷新', async t => {
   const comp = await boot(t);
   const names = choicesOf(comp);
   assert.ok(names.includes(HIDDEN));
@@ -221,4 +222,24 @@ test('SG10: 字符串 budgets 拒绝激活，不留下半激活服务', async t 
   assert.ok(entryOf(comp).fiber._error);
   assert.match(comp.activationErrors().join('\n'), /budgets|budget/i);
   assert.equal(serviceOf(comp), undefined);
+});
+
+test('SG12: 历史首轮估值不裁真实声明；类别文案只随 tool_list 回执进入会话', async t => {
+  store.reset();
+  const marker = 'category-evidence-731';
+  const comp = await boot(t, { budgets: { initialSchemaTargetTokens: 1, maxInitialBytes: 1, maxInitialCategories: 1 },
+    categoryConfig: { other: { title: marker, capabilitySummary: 'Only shown when browsing.' } } });
+  const { handle } = await runtimeFor(t, comp, 'sg-categories-on-demand');
+  queueResponse({ toolCalls: [{ id: 'sg-list', name: 'tool_list', arguments: {} }] });
+  queueResponse({ text: 'done' });
+  await turn(handle);
+  const [first, next] = store.requests;
+  assert.equal(JSON.stringify(first).includes(marker), false);
+  assert.ok(Buffer.byteLength(JSON.stringify(first.tools)) > 1);
+  assert.ok(ENTRY_TOOL_NAMES.every(name => first.tools.some(t => t.name === name)));
+  const receipt = payloadFor(handle.agent, 'sg-list');
+  assert.equal(receipt.ok, true);
+  assert.equal(receipt.data.categories.length, 1);
+  assert.equal(receipt.data.categories[0].title, marker);
+  assert.ok(JSON.stringify(next.messages).includes(marker), '真正进入下一请求的 tool result');
 });

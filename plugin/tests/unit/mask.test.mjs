@@ -58,7 +58,7 @@ function maskHost({ restrictable = [...ENTRY_TOOL_NAMES, 'read_file', 'alpha', '
   return { agent, ctx, tools, layer, restrictions, installs, broken, controls };
 }
 
-test('M1 20 次 load/unload 换装后只保留当前自有 filter，ownedFilters 仍是数组', () => {
+test('M1 20 次准入集合变化后只保留当前自有 filter，ownedFilters 仍是数组', () => {
   const host = maskHost();
   const mask = createMaskController({ ctx: host.ctx });
   for (let i = 0; i < 20; i += 1) {
@@ -198,14 +198,14 @@ test('M6 同一 allow 的 reconcile 也重试待释放的旧掩码，且重试�
   assert.deepEqual(mutatingDuringRelease, [true], '重试释放时 mutating 计数必须已经生效');
 });
 
-test('M7 停用场景只用 deny 遮四入口：不装 allow 白名单，admitted 变化不换掩码', () => {
+test('M7 停用场景只用 deny 遮三入口：不装 allow 白名单，admitted 变化不换掩码', () => {
   const host = maskHost();
   let disabled = true;
   const mask = createMaskController({ ctx: host.ctx, isPresetDisabled: () => disabled });
   mask.update(host.agent, new Set(['alpha']));
   const filter = host.installs.at(-1).filter;
   assert.equal(filter.allow, undefined, '停用场景不得装 allow 白名单（那会连新注册的工具一起遮住）');
-  assert.deepEqual([...filter.deny].sort(), [...ENTRY_TOOL_NAMES].sort(), '只 deny 四个发现入口');
+  assert.deepEqual([...filter.deny].sort(), [...ENTRY_TOOL_NAMES].sort(), '只 deny 三个发现入口');
   assert.equal(host.restrictions.size, 1);
   assert.equal(host.installs.length, 1);
 

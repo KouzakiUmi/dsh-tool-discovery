@@ -9,7 +9,7 @@ import { setup, agentFor, turn, call, queueResponse, namesAt, resultFor, textOf,
 const oldPtc = hasDshModule('@deepseek-ai/dsh-tool-executor-ptc')
 const ptcRegistry = hasDshModule('@deepseek-ai/dsh-tool-registry-ptc')
 
-for (const language of ['typescript', 'python']) test(`PTC ${language}: SDK 与 mask 同源，load 披露 unload 遮蔽`, { skip: !oldPtc }, async t => {
+for (const language of ['typescript', 'python']) test(`PTC ${language}: SDK 随准入披露，宿主限制后消失`, { skip: !oldPtc }, async t => {
   const boot = await setup(t)
   const agent = await agentFor(t, boot, `ptc-mask-${language}`)
   const sdk = await import(dshModule('@deepseek-ai/dsh-tool-executor-ptc'))
@@ -23,8 +23,8 @@ for (const language of ['typescript', 'python']) test(`PTC ${language}: SDK 与 
   queueResponse({ text: 'loaded' })
   await turn(agent)
   assert.equal(sdkText().includes('fixture_hidden_inherited'), true)
-  queueResponse({ toolCalls: [call('unload', 'tool_unload', { names: ['fixture_hidden_inherited'] })] })
-  queueResponse({ text: 'unloaded' })
+  t.after(agent.ctx.tools.restrict({ deny: ['fixture_hidden_inherited'] }))
+  queueResponse({ text: 'withdrawn by the host' })
   await turn(agent)
   assert.equal(sdkText().includes('fixture_hidden_inherited'), false)
 })
@@ -52,7 +52,8 @@ async function setupPtc(t, sessionId, options = {}) {
       seenSteps.add(toolStep)
       const sdk = assembly.sections.find(section => section.name === 'tools:sdk')
       assert.ok(sdk, 'PTC root should contribute its SDK section to every model step')
-      assert.ok(sdk.text.includes('tool_load:'), 'the discovery entry must remain a program binding')
+      for (const name of ['tool_list', 'tool_search', 'tool_load']) assert.ok(sdk.text.includes(`${name}:`), `${name} must remain a program binding`)
+      assert.equal(sdk.text.includes('tool_unload:'), false, 'no removal operation in the program SDK')
       sdkBindings.push(sdk.text.includes('fixture_hidden_inherited:'))
     }
     return next()
@@ -79,17 +80,20 @@ test('PTC declarations: the next generated SDK follows the live mask without lau
   assert.equal(store.bodyCalls.length, 0)
 })
 
-test('PTC worker: sandboxed TypeScript loads, uses and unloads a live SDK binding', { skip: !ptcRegistry }, async t => {
+test('PTC worker: sandboxed TypeScript loads and uses a binding; host revocation drops it', { skip: !ptcRegistry }, async t => {
   const { boot, agent, sdkBindings } = await setupPtc(t, 'ptc-root')
   queueResponse({ toolCalls: [call('ptc-load', 'run_code', { description: 'Load a test tool', code: 'console.log(await tools.tool_load({names:["fixture_hidden_inherited"]}))' })] })
   queueResponse({ toolCalls: [call('ptc-use', 'run_code', { description: 'Invoke the admitted test tool', code: 'console.log(await tools.fixture_hidden_inherited({text:"approved by discovery"}))' })] })
-  queueResponse({ toolCalls: [call('ptc-unload', 'run_code', { description: 'Unload the test tool', code: 'console.log(await tools.tool_unload({names:["fixture_hidden_inherited"]}))' })] })
   queueResponse({ text: 'done' })
   await turn(agent)
-  for (const i of [0, 1, 2, 3]) assert.deepEqual(namesAt(i), ['run_code'])
   // Surface sandbox or guard errors directly instead of an unexplained body-count mismatch.
-  for (const id of ['ptc-load', 'ptc-use', 'ptc-unload']) assert.equal(resultFor(agent, id).isError, false, textOf(resultFor(agent, id)))
+  for (const id of ['ptc-load', 'ptc-use']) assert.equal(resultFor(agent, id).isError, false, textOf(resultFor(agent, id)))
   assert.equal(store.bodyCalls.filter(call => call.name === 'fixture_hidden_inherited').length, 1)
+  assert.ok(boot.ctx.get('progressiveDiscovery').tracker.get(agent.session.id, 'fixture_hidden_inherited'))
+  t.after(agent.ctx.tools.restrict({ deny: ['fixture_hidden_inherited'] }))
+  queueResponse({ text: 'observe host revocation' })
+  await turn(agent)
+  for (const i of [0, 1, 2, 3]) assert.deepEqual(namesAt(i), ['run_code'])
   assert.equal(boot.ctx.get('progressiveDiscovery').tracker.get(agent.session.id, 'fixture_hidden_inherited'), undefined)
   assert.deepEqual(sdkBindings, [false, true, true, false])
 })

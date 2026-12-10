@@ -92,7 +92,7 @@ export function errorCodes (locale) {
     CANDIDATE_UNAVAILABLE: { message: text.t(['error', 'CANDIDATE_UNAVAILABLE']), retryable: true, recovery: 'search_again' },
     STALE_CANDIDATE: { message: text.t(['error', 'STALE_CANDIDATE']), retryable: true, recovery: 'select_again' },
     SELECTION_CHANGED: { message: text.t(['error', 'SELECTION_CHANGED']), retryable: true, recovery: 'select_again' },
-    COMPACTION_REQUIRED: { message: text.t(['error', 'COMPACTION_REQUIRED']), retryable: false, recovery: 'wait_for_successful_compaction' },
+    COMPACTION_REQUIRED: { message: text.t(['error', 'COMPACTION_REQUIRED']), retryable: false, recovery: 'review_protocol_version' },
     // Covers result sizes as well as load limits. Compaction does not revoke admission.
     BUDGET_EXCEEDED: { message: text.t(['error', 'BUDGET_EXCEEDED']), retryable: false, recovery: 'reduce_request_or_review_limits' },
     STATE_NOT_READY: { message: text.t(['error', 'STATE_NOT_READY']), retryable: true, recovery: 'retry_when_ready' },

@@ -1,6 +1,5 @@
 // plugin/domain/index.mjs
-// 阶段1 领域内核的唯一公开出口。
-// 宿主无关:不 import Cordis / DSH / 第三方包;仅依赖 node:crypto / node:util。
+// 领域内核的公开出口。宿主无关，只使用 Node 内置模块，不引入 Cordis 或 DSH。
 //
 // `./domain` 是对外的包入口。改动签名或错误回执时应更新当前实现契约与变更记录。
 

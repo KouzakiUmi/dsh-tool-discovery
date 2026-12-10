@@ -1,4 +1,4 @@
-// rc.1 adapter 主链等价验收：四入口、审批不旁路、冲突整组回滚、白名单与候选。
+// adapter 主链验收：三入口、参数与审批不旁路、冲突整组回滚、白名单与候选。
 // 已删 canonical 回执/advertised/journal 与出站 provider 冻结断言无等价目标；
 // 两步调用及全局隐藏由 gate-rc1-native-restriction 的真实 toolSet 验证。
 import test from 'node:test'
@@ -6,9 +6,10 @@ import assert from 'node:assert/strict'
 import { bootAdapterComposition } from './harness.mjs'
 import { setup, agentFor, turn, call, queueResponse, store, entries, payloadFor, resultFor, textOf } from './rc1-helpers.mjs'
 
-test('adapter: 四个真实 typed entry 注册且不要求 sessionQuery 注入', async t => {
+test('adapter: 三个真实 typed entry 注册且不要求 sessionQuery 注入', async t => {
   const boot = await setup(t, { omitSessionQuery: true })
   assert.equal(boot.ctx.get('sessionQuery'), undefined)
+  assert.equal(boot.ctx.tools.get('tool_unload'), undefined)
   for (const name of entries) assert.ok(boot.ctx.tools.get(name), name)
   const agent = await agentFor(t, boot, 'entry-without-query')
   queueResponse({ toolCalls: [call('list', 'tool_list')] })
@@ -28,6 +29,11 @@ test('adapter: load 不旁路真实宿主审批', async t => {
   await turn(agent)
   assert.equal(payloadFor(agent, 'load').ok, true)
   assert.equal(store.bodyCount('approved-body'), 1)
+  queueResponse({ toolCalls: [call('invalid-parameters', 'fixture_mutating', {})] })
+  queueResponse({ text: 'done' })
+  await turn(agent)
+  assert.equal(resultFor(agent, 'invalid-parameters').isError, true)
+  assert.equal(store.bodyCount('invalid-parameters'), 0, 'admission cannot bypass required arguments')
   queueApproval('rejected')
   queueResponse({ toolCalls: [call('denied-body', 'fixture_mutating', { text: 'no', triggerApproval: true })] })
   queueResponse({ text: 'done' })

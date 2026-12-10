@@ -11,15 +11,8 @@ import { utf8Bytes } from './canonical.mjs';
 import { DomainError } from './errors.mjs';
 import { isPlainObject } from './util.mjs';
 
-// --- i18n shim (added by the message migration) ---------------------------
-// These validators are pure and take no locale argument. The plugin resolves
-// one locale per activation, so bind the text accessor once here rather than
-// threading it through every signature. setLocaleForDomain() is called by the
-// adapter at activation; tests call it directly to exercise both languages.
-import { domainText } from './locale.mjs';
-const text = domainText;
-const t = (path) => text.t(path);
-
+import { domainText as text } from './locale.mjs';
+const t = text.t;
 
 const OPTIONAL = new Set(OPTIONAL_LIMIT_KEYS);
 
@@ -35,9 +28,11 @@ const OPTIONAL = new Set(OPTIONAL_LIMIT_KEYS);
 export function resolveBudgets(partial) {
   if (partial === undefined || partial === null) return DEFAULT_BUDGETS;
   if (!isPlainObject(partial)) throw new DomainError('INCOMPATIBLE_COMPOSITION', t(['detail', 'budgetNotObject']));
+  const keys = Object.keys(partial);
+  if (keys.length === 0) return DEFAULT_BUDGETS;
   /** @type {Record<string, number|null>} */
   const out = { ...DEFAULT_BUDGETS };
-  for (const k of Object.keys(partial)) {
+  for (const k of keys) {
     if (!Object.hasOwn(DEFAULT_BUDGETS, k)) throw new DomainError('INCOMPATIBLE_COMPOSITION', text.format(['detail', 'unknownBudgetKey'], { key: k }));
     const v = partial[k];
     // 可选限额：null 明确表示"关闭这项上限"

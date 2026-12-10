@@ -6,15 +6,8 @@ import { canonicalJson, deepFreeze, deepEqualCanonical, digestOf, sha256Hex, utf
 import { DomainError } from './errors.mjs';
 import { isNonEmptyString, isPlainObject, sortBy } from './util.mjs';
 
-// --- i18n shim (added by the message migration) ---------------------------
-// These validators are pure and take no locale argument. The plugin resolves
-// one locale per activation, so bind the text accessor once here rather than
-// threading it through every signature. setLocaleForDomain() is called by the
-// adapter at activation; tests call it directly to exercise both languages.
-import { domainText } from './locale.mjs';
-const text = domainText;
-const t = (path) => text.t(path);
-
+import { domainText as text } from './locale.mjs';
+const t = text.t;
 
 /**
  * @typedef {Object} CatalogBindingDTO

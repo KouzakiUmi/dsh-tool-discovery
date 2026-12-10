@@ -224,7 +224,7 @@ test('load:重复 ref 的冲突 revision 是参数错误', () => {
   assert.equal(same.candidates.length, 2);
 });
 
-test('load:unload 一律拒绝(模型不得自主卸载,清空点只有成功压缩)', () => {
+test('load:unload 一律拒绝，任何参数组合都不能撤销准入', () => {
   for (const raw of [
     { action: 'unload' },
     { action: 'unload', toolIds: [] },
