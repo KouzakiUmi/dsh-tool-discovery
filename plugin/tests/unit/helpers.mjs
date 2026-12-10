@@ -131,13 +131,3 @@ export const SCOPE_FORK = Object.freeze({ sessionId: 'sess_A_fork', actorId: 'ac
 export function loadTools(engine, scope, input) {
   return engine.handleLoad(input, scope);
 }
-
-/**
- * tool_unload 撤销 admitted 名字：返回 `{response, revoked|null}`。
- * @param {any} engine
- * @param {any} scope
- * @param {any} input `{names: [...]}`
- */
-export function unloadTools(engine, scope, input) {
-  return engine.handleUnload(input, scope);
-}

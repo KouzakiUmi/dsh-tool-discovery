@@ -9,10 +9,10 @@
 //
 // rc.1 重设计后 tool_load 立即提交：旧文件里“未决预留占预算 / cancelOperation 释放 /
 // resetCacheEpoch 释放”的用例已删除。等价覆盖改为：已提交的 selected 立即计入预算、
-// 幂等重复不双占、tool_unload 是唯一的主动释放路径、invalidate 作废后释放。
+// 幂等重复不双占；模型不能主动释放，只有实际资格或配置变化才影响额度。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeEngine, loadTools, unloadTools, SCOPE_A, SCOPE_B, binding, sampleBindings } from './helpers.mjs';
+import { makeEngine, loadTools, SCOPE_A, SCOPE_B, binding, sampleBindings } from './helpers.mjs';
 import { DEFAULT_BUDGETS, resolveBudgets, validateListRequest, validateSearchRequest, validateLoadRequest, CONTROLLED_CATEGORIES } from '../../domain/index.mjs';
 import { DomainError } from '../../domain/errors.mjs';
 
@@ -294,20 +294,25 @@ test('O19 预算是按会话隔离的:另一 scope 不被扣预算', async () =>
   assert.equal(a2.response.error.code, 'BUDGET_EXCEEDED');
 });
 
-test('O20 tool_unload 是主动释放预算的路径', async () => {
+test('O20 模型不能释放已满的额度；宿主调高上限后可新增且不淘汰原选择', async () => {
   const { engine } = await makeEngine({
     bindings: sampleBindings(),
     engineConfig: { budgets: { maxActiveTools: 1 } },
   });
   assert.equal((await loadTools(engine, SCOPE_A, { names: ['glob'] })).response.ok, true);
   assert.equal((await loadTools(engine, SCOPE_A, { names: ['grep'] })).response.error.code, 'BUDGET_EXCEEDED');
-  assert.equal((await unloadTools(engine, SCOPE_A, { names: ['glob'] })).response.ok, true);
+  const legacy = await loadTools(engine, SCOPE_A, { action: 'unload', names: ['glob'] });
+  assert.equal(legacy.response.error.code, 'INVALID_ARGS');
+  assert.equal((await loadTools(engine, SCOPE_A, { names: ['grep'] })).response.error.code, 'BUDGET_EXCEEDED');
+  assert.deepEqual(namesOf(engine), ['glob']);
+  engine.setBudgets({ maxActiveTools: 2 });
   const after = await loadTools(engine, SCOPE_A, { names: ['grep'] });
-  assert.equal(after.response.ok, true, `卸载后预算必须释放：${JSON.stringify(after.response.error)}`);
-  assert.equal(budgetOf(engine).activeCount, 1);
+  assert.equal(after.response.ok, true);
+  assert.deepEqual(namesOf(engine).sort(), ['glob', 'grep']);
+  assert.equal(budgetOf(engine).activeCount, 2);
 });
 
-test('O21 目录刷新不释放既有选择的预算；只有 unload/invalidate 释放', async () => {
+test('O21 无关目录刷新不释放有效选择的预算；宿主作废该选择后释放', async () => {
   const { engine } = await makeEngine({
     bindings: sampleBindings(),
     engineConfig: { budgets: { maxActiveTools: 1 } },

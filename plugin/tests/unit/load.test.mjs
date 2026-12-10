@@ -1,4 +1,4 @@
-// 候选引用、load/unload 事务、幂等与预算测试（F03-F05/F14-F19/F20, S03/S04）。
+// 候选引用、load 事务、幂等与预算测试（F03-F05/F14-F19/F20, S03/S04）。
 //
 // rc.1 重设计后：tool_load 校验通过即**立即提交** selected 并返回 admitted，
 // 没有 pending 操作、canonical 回执、operationId、取消或冻结 wire。因此旧文件里
@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  makeEngine, loadTools, unloadTools, SCOPE_A, SCOPE_B, SCOPE_FORK,
+  makeEngine, loadTools, SCOPE_A, SCOPE_B, SCOPE_FORK,
   fakeClock, binding, sampleBindings,
 } from './helpers.mjs';
 import { domainText } from '../../domain/locale.mjs';
@@ -214,25 +214,26 @@ test('F19 同名已加载的显式 load 在换版后按新定义重新验证', a
     engine.getCatalog().entries.get('t_files_glob').revision);
 });
 
-test('tool_load 不再内建 unload 动作：action:"unload" 被拒且不改变状态', async () => {
+test('旧 toolIds 卸载请求被拒，没有准入提交，原选择仍然存在', async () => {
   const { engine } = await makeEngine();
-  await loadTools(engine, SCOPE_A, { names: ['glob'] });
+  assert.equal((await loadTools(engine, SCOPE_A, { names: ['glob'] })).response.ok, true);
   const res = await loadTools(engine, SCOPE_A, { action: 'unload', toolIds: ['t_files_glob'] });
-  assert.equal(res.response.ok, false, 'unload 走独立的 tool_unload 入口');
+  assert.equal(res.response.ok, false);
   assert.equal(res.response.error.code, 'INVALID_ARGS');
-  assert.equal(engine.getState(SCOPE_A).selected.size, 1, '已加载的工具保持加载');
-  const out = await unloadTools(engine, SCOPE_A, { names: ['glob'] });
-  assert.equal(out.response.ok, true);
-  assert.equal(engine.getState(SCOPE_A).selected.size, 0);
+  assert.equal(res.admitted, null);
+  assert.deepEqual(engine.handleList({ view: 'loaded', category: 'all' }, SCOPE_A).data.names, ['glob']);
 });
 
-test('F20 入口与框架保留项不可 load；tool_unload 已是入口', async () => {
+test('F20 三个入口与框架保留项不可 load；没有注册的旧入口按普通不可用名处理', async () => {
   const { engine } = await makeEngine();
-  for (const n of ['tool_list', 'tool_search', 'tool_load', 'tool_unload', 'final_answer']) {
+  for (const n of ['tool_list', 'tool_search', 'tool_load', 'final_answer']) {
     const res = await loadTools(engine, SCOPE_A, { names: [n] });
     assert.equal(res.response.ok, false, `${n} 不得被加载`);
     assert.equal(res.response.error.code, 'INVALID_ARGS');
   }
+  const absent = await loadTools(engine, SCOPE_A, { names: ['tool_unload'] });
+  assert.equal(absent.response.error.code, 'TOOL_UNAVAILABLE');
+  assert.equal(engine.getState(SCOPE_A).selected.size, 0);
 });
 
 test('alwaysVisible 名字 tolerant 加载：只报告 alreadyResident，不写 selected/admitted', async () => {
@@ -261,7 +262,7 @@ test('会话身份必须来自宿主:缺失即拒绝', async () => {
   assert.equal(s.response.error.code, 'INCOMPATIBLE_COMPOSITION');
 });
 
-test('load/unload 串行:并发调用不产生交叉状态', async () => {
+test('新会话并发 load：每个成功批次的选择都保留', async () => {
   const { engine } = await makeEngine();
   // 新会话首次调用前没有 state：三次并发必须全部成功（engine 的锁必须与
   // requireState 建的是同一把，否则后两者会被误判 STATE_NOT_READY）。
@@ -342,7 +343,6 @@ test('D2 refreshCatalog 后新绑定的框架项仍受保护', async () => {
     binding({ name: 'tool_list', toolId: 't_entry_list_v2', description: 'entry point list' }),
     binding({ name: 'tool_search', toolId: 't_entry_search_v2', description: 'entry point search' }),
     binding({ name: 'tool_load', toolId: 't_entry_load_v2', description: 'entry point load' }),
-    binding({ name: 'tool_unload', toolId: 't_entry_unload_v2', description: 'entry point unload' }),
   ]);
   const res = await loadTools(engine, SCOPE_A, { names: ['final_answer'] });
   assert.equal(res.response.ok, false);

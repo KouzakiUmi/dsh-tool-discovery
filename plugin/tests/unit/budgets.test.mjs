@@ -76,9 +76,15 @@ test('**显式配置**活跃工具数量上限 12 时生效;默认不限制', as
   const over = await engine.handleLoad({ names: ['m_12'] }, SCOPE_A);
   assert.equal(over.response.error.code, 'BUDGET_EXCEEDED');
   assert.equal(over.response.error.recovery, 'reduce_request_or_review_limits');
-  assert.equal(engine.getState(SCOPE_A).selected.size, 12, '不得隐式 LRU 卸载');
-  assert.equal((await engine.handleUnload({ names: ['m_0'] }, SCOPE_A)).response.ok, true);
-  assert.equal((await loadTools(engine, SCOPE_A, { names: ['m_12'] })).response.ok, true);
+  assert.equal(engine.getState(SCOPE_A).selected.size, 12, '不得隐式淘汰既有选择');
+  const removed = engine.refreshCatalog(many.filter((b) => b.name !== 'm_0'));
+  assert.deepEqual(removed.invalidatedNames, ['m_0']);
+  assert.equal(engine.handleList({ view: 'state' }, SCOPE_A).data.budgets.activeCount, 11);
+  assert.equal((await loadTools(engine, SCOPE_A, { names: ['m_0'] })).response.error.code, 'TOOL_UNAVAILABLE');
+  const fit = await loadTools(engine, SCOPE_A, { names: ['m_12'] });
+  assert.equal(fit.response.ok, true);
+  assert.deepEqual(fit.response.data.loaded, ['m_12']);
+  assert.equal(engine.getState(SCOPE_A).selected.size, 12);
 });
 
 test('活跃 schema 总字节上限', async () => {

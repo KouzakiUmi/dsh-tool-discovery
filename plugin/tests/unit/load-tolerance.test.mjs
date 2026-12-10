@@ -29,17 +29,15 @@ test('LT2: 显式关闭 tolerantLoadProtected: false 时，加载常驻工具报
 });
 
 test('LT3: 无论 tolerantLoadProtected 开关如何，入口项与框架保留项坚决不可加载', async () => {
-  const { engine } = await makeEngine({
-    engineConfig: { frameworkToolNames: ['final_answer'], tolerantLoadProtected: true },
-  });
-  for (const entry of ['tool_list', 'tool_search', 'tool_load', 'tool_unload']) {
-    const res = await loadTools(engine, SCOPE_A, { names: [entry] });
-    assert.equal(res.response.ok, false, `${entry} 绝对不可加载`);
-    assert.equal(res.response.error.code, 'INVALID_ARGS');
+  for (const tolerantLoadProtected of [true, false]) {
+    const { engine } = await makeEngine({ engineConfig: { frameworkToolNames: ['final_answer'], tolerantLoadProtected } });
+    for (const name of ['tool_list', 'tool_search', 'tool_load', 'final_answer']) {
+      const res = await loadTools(engine, SCOPE_A, { names: [name] });
+      assert.equal(res.response.ok, false, `${name} 不因容错开关而可加载`);
+      assert.equal(res.response.error.code, 'INVALID_ARGS');
+    }
+    assert.equal(engine.getState(SCOPE_A).selected.size, 0);
   }
-  const fwRes = await loadTools(engine, SCOPE_A, { names: ['final_answer'] });
-  assert.equal(fwRes.response.ok, false, '框架保留工具绝对不可加载');
-  assert.equal(fwRes.response.error.code, 'INVALID_ARGS');
 });
 
 test('LT4: 空 candidates 占位不阻断 names 路径（协议层同一口径）', async () => {

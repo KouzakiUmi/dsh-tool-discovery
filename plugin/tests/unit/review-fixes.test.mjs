@@ -3,7 +3,7 @@
 // 同义词词边界、配置错误本地化、ref-only load、skills 去重、destroySession 资源回收。
 //
 // 已删除用例（对应子系统已不存在，产品目标由新语义覆盖）：
-//   * R01 resetCacheEpoch 清理 pending —— 无 pending/epoch；会话隔离由 load/unload 测试覆盖。
+//   * R01 resetCacheEpoch 清理 pending —— 无 pending/epoch；改测会话销毁后的隔离。
 //   * R02 engine.evaluateCall 文案随 locale —— evaluateCall 已删；执行拒绝统一由
 //     adapters/dsh/guard.mjs 产生（固定英文一句话），见 design-invariants.test.mjs。
 //   * R12 recomputeSelectionIdentity 复用 —— canonical 身份重算已删；resume 以
@@ -18,13 +18,17 @@ import { createCursorStore } from '../../domain/list.mjs';
 import { canonicalJson, utf8Bytes, validateListRequest } from '../../domain/index.mjs';
 import { createState } from '../../domain/state.mjs';
 
-test('R01 tool_unload 只影响本会话：另一个会话的同名选择保持有效', async () => {
+test('R01 销毁 A 会话不会清掉 B 的同名选择，重开 A 也不会继承 B', async () => {
   const { engine } = await makeEngine();
   assert.equal((await loadTools(engine, SCOPE_A, { names: ['glob'] })).response.ok, true);
   assert.equal((await loadTools(engine, SCOPE_B, { names: ['glob'] })).response.ok, true);
-  assert.equal((await engine.handleUnload({ names: ['glob'] }, SCOPE_A)).response.ok, true);
+  const beforeB = engine.handleList({ view: 'state' }, SCOPE_B).data;
+  engine.destroySession(SCOPE_A.sessionId);
   assert.equal(engine.getState(SCOPE_A).selected.size, 0);
-  assert.equal(engine.getState(SCOPE_B).selected.size, 1, '别的会话不被卸载');
+  assert.deepEqual(engine.handleList({ view: 'state' }, SCOPE_B).data, beforeB);
+  const again = await loadTools(engine, SCOPE_B, { names: ['glob'] });
+  assert.equal(again.response.ok, true);
+  assert.deepEqual(again.admitted, [], 'B 的选择仍然有效，不重复准入');
 });
 
 test('R03 catalog 条目的 wireBytes 与冻结 wire 的 bytes 使用同一口径（canonical）', async () => {

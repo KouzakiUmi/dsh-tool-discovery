@@ -9,12 +9,12 @@
 //   E05 超预算整批拒绝且不淘汰已选。
 //   E06 目录未变（含压缩后）没有特殊重置：选择原样保留。
 //   E07 入口/框架/常驻不进入 selected。
-//   E08 tool_load 不接受 unload 动作；tool_unload 是唯一卸载入口。
+//   E08 旧动作不能移除已选项，也不改变其被搜索时的准入状态。
 // 旧 E09“历史 unload 回执兼容回放”无等价物：历史回放子系统已删除，resume 只回放
 // admission store 的 admitted 行；无该用例时以 seedSelection 的 digest 对齐测试代替。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeEngine, loadTools, unloadTools, binding, sampleBindings, SCOPE_A } from './helpers.mjs';
+import { makeEngine, loadTools, binding, sampleBindings, SCOPE_A } from './helpers.mjs';
 
 const namesOf = (engine, scope = SCOPE_A) => [...engine.getState(scope).selected.values()].map((s) => s.name);
 const bytesOf = (engine, scope = SCOPE_A) => engine.handleList({ view: 'state' }, scope).data.budgets.activeSchemaBytes;
@@ -106,19 +106,20 @@ test('E07 常驻/入口/框架工具不进入 selected', async () => {
   assert.equal(engine.getState(SCOPE_A).selected.size, 0);
 });
 
-test('E08 模型不得用 tool_load 自主 unload；tool_unload 撤销 admitted 名字', async () => {
+test('E08 拒绝旧模型动作后，同版本仍报告已选中且不重复占用预算', async () => {
   const { engine } = await makeEngine();
-  await loadTools(engine, SCOPE_A, { names: ['glob'] });
+  assert.equal((await loadTools(engine, SCOPE_A, { names: ['glob'] })).response.ok, true);
+  const before = bytesOf(engine);
   const rejected = await loadTools(engine, SCOPE_A, { action: 'unload', names: ['glob'] });
   assert.equal(rejected.response.ok, false);
   assert.equal(rejected.response.error.code, 'INVALID_ARGS');
-  assert.equal(engine.getState(SCOPE_A).selected.size, 1);
-
-  const unloaded = await unloadTools(engine, SCOPE_A, { names: ['glob'] });
-  assert.equal(unloaded.response.ok, true);
-  assert.deepEqual(unloaded.response.data.unloaded, ['glob']);
-  assert.equal(engine.getState(SCOPE_A).selected.size, 0);
-  assert.equal(engine.getState(SCOPE_A).invalidated.size, 0, '主动卸载不写 invalidated');
+  const hit = engine.handleSearch({ category: 'files', query: 'glob' }, SCOPE_A).data.candidates.find((c) => c.name === 'glob');
+  assert.equal(hit.loaded, true);
+  const again = await loadTools(engine, SCOPE_A, { candidates: [{ ref: hit.ref }] });
+  assert.equal(again.response.ok, true);
+  assert.deepEqual(again.admitted, []);
+  assert.deepEqual(namesOf(engine), ['glob']);
+  assert.equal(bytesOf(engine), before);
 });
 
 test('E09 resume 只回放 admitted 行：digest 不符的行被丢弃，不复活旧定义', async () => {

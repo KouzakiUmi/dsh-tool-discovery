@@ -1,6 +1,6 @@
 // 停用场景（disabledPresets）的纯单元门禁：配置归一 + guard 早退。
 //
-// 语义：绑定的 preset 一旦落在停用名单里，插件对该会话"不存在"——四个发现入口被
+// 语义：绑定的 preset 一旦落在停用名单里，插件对该会话"不存在"——三个发现入口被
 // 掩码移出可见面（mask.mjs 的 M6/M7 覆盖），准入判断一律不增加拒绝（本文件覆盖），
 // 其余工具与原生权限链完全不变。
 import test from 'node:test';
@@ -66,10 +66,10 @@ function guardHarness({ disabled, controlDefinitions, shadowed = false }) {
   return { run: (name) => guardFn({ agent, name }), logs };
 }
 
-test('PS5: 停用场景下四个入口一律拒绝派发，其余名字不做任何准入判断', () => {
+test('PS5: 停用场景下只拒绝三个发现入口，其余名字交给原生派发链', () => {
   const controlDefinitions = new Map([['tool_list', { name: 'tool_list' }]]);
   const harness = guardHarness({ disabled: true, controlDefinitions });
-  for (const name of ['tool_list', 'tool_search', 'tool_load', 'tool_unload']) {
+  for (const name of ['tool_list', 'tool_search', 'tool_load']) {
     const reason = harness.run(name);
     assert.equal(typeof reason, 'string', `${name} 在停用场景必须被拒`);
     assert.match(reason, /tool discovery is disabled in this preset/);
@@ -78,6 +78,7 @@ test('PS5: 停用场景下四个入口一律拒绝派发，其余名字不做任
   // 目录外的受控工具、own-scope 工具：停用场景不额外加拒绝（原生链负责）。
   assert.equal(harness.run('fixture_hidden_inherited'), undefined);
   assert.equal(harness.run('fixture_hidden_scope'), undefined);
+  assert.equal(harness.run('tool_unload'), undefined, '旧名不由本插件登记，停用时也不能占用别人的同名工具');
 });
 
 test('PS6: 未停用时入口照旧放行，同名覆盖判据不变（回归）', () => {

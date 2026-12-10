@@ -1,19 +1,18 @@
-// 会话选择状态与 resume/unload 语义（rc.1 重设计，docs/14-rc1-redesign.md）。
+// 会话选择、宿主资格失效与 resume。
 //
 // 旧版的 canonical pair 折叠、seq/integrity 账本、advertised 曝光表、frozen wire
 // 与 restoring 终态均已删除。本文件按新语义锁定：
 //   * state 形状 `{sessionId, mode:'ready', selected:Map, invalidated:Map}`；
 //   * tool_load 成功后 selected **立即**写入（admission 由 adapter 持久化）；
-//   * tool_unload 撤销 selected，不写 invalidated（主动卸载 ≠ 资格失效）；
+//   * 模型不能通过旧的主动卸载请求更改选择或失效诊断；
 //   * invalidateTool / engine.invalidate 作废 selected 并留诊断；
 //   * resume 用 seedSelection 按 name+schemaDigest 与当前目录对齐。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  createState, cloneState, invalidateTool, removeSelection,
-} from '../../domain/state.mjs';
+import * as domain from '../../domain/index.mjs';
+import { createState, cloneState, invalidateTool } from '../../domain/state.mjs';
 import { buildCatalog } from '../../domain/catalog.mjs';
-import { loadTools, unloadTools, makeEngine, SCOPE_A, SCOPE_B, binding, sampleBindings } from './helpers.mjs';
+import { loadTools, makeEngine, SCOPE_A, SCOPE_B, binding, sampleBindings } from './helpers.mjs';
 
 const catalog = buildCatalog(sampleBindings(), { now: 0, generation: 'g1' });
 const entry = (id) => catalog.entries.get(id);
@@ -94,17 +93,12 @@ test('invalidateTool 不碰其它工具的诊断与选择', () => {
   assert.equal(next.invalidated.has(grep.toolId), false);
 });
 
-test('removeSelection 只删选择，不写 invalidated（主动卸载不是资格失效）', () => {
-  const st = createState('s1');
-  const e = entry('t_files_glob');
-  st.selected.set(e.toolId, {
-    toolId: e.toolId, name: e.name, revision: e.revision, schemaDigest: e.schemaDigest,
-    skillRevision: e.skillRevision, selectionSource: 'name', activatedAt: 1,
-  });
-  assert.equal(removeSelection(st, e.toolId), true);
-  assert.equal(st.selected.size, 0);
-  assert.equal(st.invalidated.size, 0, '卸载不得写 invalidated');
-  assert.equal(removeSelection(st, e.toolId), false, '重复卸载返回 false');
+test('v4 领域公共出口不再提供卸载处理器、请求校验器或直接删除选择的方法', async () => {
+  const { engine } = await makeEngine();
+  assert.deepEqual(domain.ENTRY_TOOL_NAMES, ['tool_list', 'tool_search', 'tool_load']);
+  assert.equal('handleUnload' in engine, false);
+  assert.equal('validateUnloadRequest' in domain, false);
+  assert.equal('removeSelection' in domain, false);
 });
 
 // ---- engine：load 立即提交 ----------------------------------------------
@@ -150,50 +144,55 @@ test('F04 同版本重复 load 幂等：selected 不重复，admitted 为空', a
   assert.equal(engine.handleList({ view: 'state' }, SCOPE_A).data.budgets.activeCount, 1);
 });
 
-test('F08/tool_unload：撤销 admitted 名字；入口/framework/alwaysVisible 拒绝', async () => {
-  const { engine } = await makeEngine({ engineConfig: { frameworkToolNames: ['final_answer'] } });
+test('F08 已签发的 loaded 分页游标不因被拒的旧动作而失效或丢项', async () => {
+  const { engine } = await makeEngine();
   assert.equal((await loadTools(engine, SCOPE_A, { names: ['glob', 'grep'] })).response.ok, true);
-  const out = await unloadTools(engine, SCOPE_A, { names: ['glob'] });
-  assert.equal(out.response.ok, true);
-  assert.deepEqual(out.response.data.unloaded, ['glob']);
-  assert.deepEqual(out.revoked, ['glob']);
-  assert.deepEqual([...engine.getState(SCOPE_A).selected.values()].map((s) => s.name), ['grep']);
-  assert.equal(engine.getState(SCOPE_A).invalidated.size, 0, '卸载不写 invalidated');
-
-  for (const name of ['tool_list', 'tool_unload', 'final_answer']) {
-    const rejected = await unloadTools(engine, SCOPE_A, { names: [name] });
-    assert.equal(rejected.response.ok, false, `${name} 不得被卸载`);
-    assert.equal(rejected.response.error.code, 'INVALID_ARGS');
-  }
-  const reload = await loadTools(engine, SCOPE_A, { names: ['glob'] });
-  assert.equal(reload.response.ok, true, '卸载后可重新加载');
-  assert.deepEqual(reload.response.data.loaded, ['glob']);
+  const request = { view: 'loaded', category: 'all', limit: 1 };
+  const first = engine.handleList(request, SCOPE_A);
+  assert.equal(first.ok, true);
+  assert.deepEqual(first.data.names, ['glob']);
+  assert.equal(typeof first.data.nextCursor, 'string');
+  const rejected = await loadTools(engine, SCOPE_A, { action: 'unload', names: ['grep'] });
+  assert.equal(rejected.response.error.code, 'INVALID_ARGS');
+  const second = engine.handleList({ ...request, cursor: first.data.nextCursor }, SCOPE_A);
+  assert.equal(second.ok, true);
+  assert.deepEqual(second.data.names, ['grep']);
+  assert.equal(second.data.truncated, false);
 });
 
-test('tool_unload 未选中的名字是幂等空操作，不产生半批状态', async () => {
+test('旧动作不能抹去换版诊断；必须成功 load 当前定义才能清理该诊断', async () => {
   const { engine } = await makeEngine();
-  await loadTools(engine, SCOPE_A, { names: ['glob'] });
-  const out = await unloadTools(engine, SCOPE_A, { names: ['glob', 'grep'] });
-  assert.equal(out.response.ok, true);
-  assert.deepEqual(out.response.data.unloaded, ['glob']);
-  assert.equal(engine.getState(SCOPE_A).selected.size, 0);
+  const first = await loadTools(engine, SCOPE_A, { names: ['glob', 'grep'] });
+  assert.equal(first.response.ok, true);
+  const old = first.admitted.find((row) => row.name === 'glob');
+  const changed = sampleBindings().map((b) => b.toolId === old.toolId ? { ...b, bindingGeneration: 'gen2' } : b);
+  assert.deepEqual(engine.refreshCatalog(changed).invalidatedNames, ['glob']);
+  const before = engine.handleList({ view: 'state' }, SCOPE_A).data;
+  assert.equal(before.invalidated[0].reason, 'definition-changed');
+  assert.equal(before.invalidated[0].revision, old.revision);
+  const rejected = await loadTools(engine, SCOPE_A, { action: 'unload', names: ['glob', 'grep'] });
+  assert.equal(rejected.response.error.code, 'INVALID_ARGS');
+  assert.deepEqual(engine.handleList({ view: 'state' }, SCOPE_A).data, before);
+  const fresh = await loadTools(engine, SCOPE_A, { names: ['glob'] });
+  assert.equal(fresh.response.ok, true);
+  assert.notEqual(fresh.admitted[0].revision, old.revision);
+  assert.equal(engine.getState(SCOPE_A).invalidated.has(old.toolId), false);
 });
 
-test('unload 与 load 串行：并发调用不产生交叉状态', async () => {
+test('新会话并发：旧动作与三个合法 load 同时入队，不撤销也不阻断任何合法批次', async () => {
   const { engine } = await makeEngine();
-  const results = await Promise.all([
+  const [glob, rejected, grep, read] = await Promise.all([
     loadTools(engine, SCOPE_A, { names: ['glob'] }),
+    loadTools(engine, SCOPE_A, { action: 'unload', names: ['glob', 'grep'] }),
     loadTools(engine, SCOPE_A, { names: ['grep'] }),
     loadTools(engine, SCOPE_A, { names: ['read_file'] }),
   ]);
-  for (const r of results) assert.equal(r.response.ok, true);
-  assert.equal(engine.getState(SCOPE_A).selected.size, 3);
-  const unloaded = await Promise.all([
-    unloadTools(engine, SCOPE_A, { names: ['glob'] }),
-    unloadTools(engine, SCOPE_A, { names: ['grep'] }),
+  for (const out of [glob, grep, read]) assert.equal(out.response.ok, true);
+  assert.equal(rejected.response.error.code, 'INVALID_ARGS');
+  assert.equal(rejected.admitted, null);
+  assert.deepEqual(engine.handleList({ view: 'loaded', category: 'all' }, SCOPE_A).data.names, [
+    'glob', 'grep', 'read_file',
   ]);
-  for (const r of unloaded) assert.equal(r.response.ok, true);
-  assert.deepEqual([...engine.getState(SCOPE_A).selected.values()].map((s) => s.name), ['read_file']);
 });
 
 test('engine.handleLoad 支持解绑调用（不依赖 this 绑定）', async () => {
@@ -320,6 +319,7 @@ test('引擎配置非法时返回结构化 DomainError，不得以 ReferenceErro
   const base = { categoryConfig: {}, clock: { now: () => 0 }, random: { bytes: () => new Uint8Array(1) } };
   const invalid = [
     null,
+    { ...base, protocolVersion: 3 }, // 明确请求保留第四入口的协议不能默默采用 v4。
     { ...base, protocolVersion: 99 },
     { ...base, categoryConfig: null },
     { ...base, clock: null },

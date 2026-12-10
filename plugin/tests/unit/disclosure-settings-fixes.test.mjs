@@ -6,6 +6,7 @@
 // 覆盖要拒、常驻/framework 放行、own-scope 兜底、不泄漏内部错误）在此按新 API 保留。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createAdmissionTracker } from '../../adapters/dsh/admission.mjs';
 import { createGuard } from '../../adapters/dsh/guard.mjs';
 
 const SCOPE = { sessionId: 'sess_guard' };
@@ -14,9 +15,9 @@ const definition = (name, digest = `sha256:${name}`) => ({ name, schemaDigest: d
 
 /**
  * 最小宿主面：ctx.tools 的 get/view/guard；lifecycle.sessions 为真实的 Map；
- * tracker 用纯内存桩（guard 只调用 get）。
+ * 准入来自生产 tracker，不给 guard 预设允许或拒绝结果。
  */
-function harness({ entries = [], tracker = new Map(), alwaysNames = [], gateOwnScope = true,
+function harness({ entries = [], tracker = createAdmissionTracker(), alwaysNames = [], gateOwnScope = true,
   restrictable = [], visibleCore = [], control = new Map(), getTool, frameworkRetained = [],
   respectAlwaysVisible = () => false, runtimeMissing = false } = {}) {
   let handler;
@@ -46,9 +47,7 @@ function harness({ entries = [], tracker = new Map(), alwaysNames = [], gateOwnS
   createGuard({
     ctx,
     lifecycle: { sessions },
-    tracker: {
-      get: (sessionId, name) => tracker.get(`${sessionId}:${name}`),
-    },
+    tracker,
     frameworkRetained,
     respectAlwaysVisible,
     controlDefinitions: control,
@@ -58,12 +57,14 @@ function harness({ entries = [], tracker = new Map(), alwaysNames = [], gateOwnS
   return (name) => handler({ name, agent });
 }
 
-const admitted = (name, digest = `sha256:${name}`) => new Map([[`${SCOPE.sessionId}:${name}`, {
-  name, toolId: `t_${name}`, schemaDigest: digest, at: 1,
-}]]);
+function admitted(name, digest = `sha256:${name}`, toolId = `t_${name}`) {
+  const tracker = createAdmissionTracker();
+  tracker.admit(SCOPE.sessionId, { name, toolId, schemaDigest: digest, at: 1 });
+  return tracker;
+}
 
 test('DF1 受控目录内未准入的工具 → 一句话拒绝（not admitted）', () => {
-  const run = harness({ entries: [definition('glob')], tracker: new Map() });
+  const run = harness({ entries: [definition('glob')] });
   assert.match(run('glob'), /not admitted: load it with tool_load first/);
 });
 
@@ -81,15 +82,19 @@ test('DF3 已准入但定义已换版/被同名覆盖 → 要求重新 load', ()
 });
 
 test('DF4 admission 的 toolId/name 对不上当前目录 → 同样按换版拒绝', () => {
-  const run = harness({ entries: [definition('glob')], tracker: new Map([
-    [`${SCOPE.sessionId}:glob`, { name: 'glob', toolId: 't_other', schemaDigest: 'sha256:glob', at: 1 }],
-  ]) });
+  const run = harness({ entries: [definition('glob')], tracker: admitted('glob', 'sha256:glob', 't_other') });
   assert.match(run('glob'), /changed after admission/);
 });
 
-test('DF5 被 tool_unload 撤销后（tracker 无记录）→ 拒绝执行', () => {
-  const run = harness({ entries: [definition('glob')], tracker: new Map() });
-  assert.match(run('glob'), /not admitted/);
+test('DF5 退场的旧名称也是普通工具：先要准入，宿主撤销后同一门禁立即拒绝', () => {
+  const name = 'tool_unload'; // 若第三方贡献同名定义，并不是本插件的控制入口。
+  const tracker = createAdmissionTracker();
+  const run = harness({ entries: [definition(name)], tracker });
+  assert.match(run(name), /not admitted/);
+  tracker.admit(SCOPE.sessionId, { name, toolId: `t_${name}`, schemaDigest: `sha256:${name}`, at: 1 });
+  assert.equal(run(name), undefined);
+  assert.equal(tracker.revoke(SCOPE.sessionId, name), true);
+  assert.match(run(name), /not admitted/);
 });
 
 test('DF6 入口名被同名覆盖 → 拒绝，不让模型无声调用影子实现', () => {
@@ -158,7 +163,7 @@ test('DF11 runtime 尚未建立时：入口仍受覆盖检查，可遮名字交�
 });
 
 test('DF12 拒绝文案不泄漏内部错误或路径', () => {
-  const run = harness({ entries: [definition('glob')], tracker: new Map() });
+  const run = harness({ entries: [definition('glob')] });
   const message = run('glob');
   assert.equal(typeof message, 'string');
   assert.doesNotMatch(message, /private path|STATE_NOT_READY|Error:/);

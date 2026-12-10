@@ -311,11 +311,9 @@ test('dispose 后所有入口返回 ENGINE_DISPOSED，而不是伪装成空状�
   const list = engine.handleList({ view: 'state' }, SCOPE_A);
   const search = engine.handleSearch({ category: 'files', query: 'glob' }, SCOPE_A);
   const load = await engine.handleLoad({ names: ['glob'] }, SCOPE_A);
-  const unload = await engine.handleUnload({ names: ['glob'] }, SCOPE_A);
   assert.equal(list.error.code, 'ENGINE_DISPOSED');
   assert.equal(search.error.code, 'ENGINE_DISPOSED');
   assert.equal(load.response.error.code, 'ENGINE_DISPOSED');
-  assert.equal(unload.response.error.code, 'ENGINE_DISPOSED');
 });
 
 // ---------------------------------------------------------------------------
