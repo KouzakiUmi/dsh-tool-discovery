@@ -75,7 +75,7 @@
 
 混用两条路径按 `INVALID_ARGS` 拒绝。候选 `ref` 绑定会话与目录资格代次；资格变化、过期或会话不符会返回 `CANDIDATE_UNAVAILABLE`。仍有效的 ref 所断言的版本与当前条目不一致则返回 `STALE_CANDIDATE`，不做降级猜测。
 
-`tool_load` 成功后立即写 `selected` 并 admit：该名从**下一请求**起披露并可执行。重复 load 已 admitted 且同版本的名字返回成功但不重复回灌技能（省上下文）。加载被 alwaysVisible 覆盖的"受保护"名字在 `tolerantLoadProtected=true`（默认）时按成功处理，显式关闭时拒绝。
+`tool_load` 在同一同步事务里提交选择与准入，该名从**下一请求**起披露；迟到的成功回执不再次授权，也不能恢复宿主已经撤回的工具。排队前固定本次语言和限额，锁内仍使用最新资格和已选数量。重复 load 同版本的工具不重复交付技能。常驻名单中的名字在 `tolerantLoadProtected=true`（默认）时按成功处理，关闭时拒绝。
 
 ### 从 v3 迁移
 
@@ -95,13 +95,13 @@
 | 目录外且不可遮的自注册名字 | 目录存在时交给宿主；若运行时异常、无法判断目录，则拦截而不是推定安全 |
 | 停用场景（绑定 preset 在 `disabledPresets` 里） | 三个入口一律拒绝；其余名字不做任何准入判定 |
 
-披露不是执行许可：每次调用仍走宿主原生的审批、沙箱与权限链。
+三个入口只读写发现会话，不针对某台机器。在宿主的 `switch` 环境中，切换目标机器不改变发现能力，也不会让本地专用业务工具变成远程可执行。原生普通工具由宿主包装时，只认当前 scope 的登记与当前步骤实际声明的对象；不能凭同名、相同参数或自报 `origin` 取得旧准入。披露不是执行许可：每次调用仍走宿主原生的审批、沙箱与权限链。
 
 ## 5. 失效与恢复
 
 - 注册表变化触发目录重算（`eligibilityGeneration` 递增）：目录里消失的 admitted 名被 invalidate，`tool_list view:"state"` 可看到失效诊断；掩码同步收紧。
 - 同名定义实例被替换或 schemaDigest 变化 → selected 失效并撤销 admission，须重新 `tool_load` 接纳新版本。
-- durable admission 行按 `{name, toolId, schemaDigest}` 与当前目录对齐：digest 不符或名字不在目录 → 该行丢弃，session 以更少 admitted 起步。
+- durable admission 行按 `{name, toolId, schemaDigest}` 与当前目录对齐：名字消失、归属改变或 schema 不符都丢弃旧行，不锁死同名新定义的重新加载。冷启动不凭空追踪停机期间发生又恢复、且这三个持久字段都未改变的实例替换。
 - `in-history` 模型路由可能继续发送已撤工具的历史 schema，但撤权/换版后执行拒绝。
 - 存储为 `progressive_tools_admissions` 域中按 sessionId 的完整快照；撤空使用 rc.1 `table.delete()`，同进程 resume 按会话重新读取，不扫描全部历史。open 和快照写失败各有一次有界重试。
 - 排队写入等待 open，与晚 seed 合并本地修改和撤销墓碑。停用插件时，先拒绝新操作与新增准入，待飞行中的入口返回，再冻结 tracker、排空已有写入并关闭存储。销毁期间迟到的加载成功回执不能恢复准入。持续存储错误只保留本进程内存事实，不能承诺跨重启撤权已落盘。

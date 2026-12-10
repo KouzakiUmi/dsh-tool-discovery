@@ -21,6 +21,20 @@
 - 核心工具基线：`CORE_TOOL_NAMES` 共 76 项，是受支持宿主的并集——Alpha 3 的 70 项，加上 rc.1 仍注册、Alpha 3 已无注册的 6 项（`cordis_inspect_list`/`cordis_inspect_query`/`create_worktree`/`propose_action`/`spawn_teammate`/`working_directory`）。基线由 Alpha 3 安装根 34 个 patch 文件并集扫描生成候选，再逐项核验字面注册、配置驱动名（`subagent_oar`）与动态贡献；扫描 Alpha 3 时 `missingFromBaseline=[]`，`absentFromComposition` 恰为上述 6 项，按跨版本保留契约不删除。静态候选不等于实际注册，见 [12](<12-core-tools-maintenance.md>)。
 - 本轮只读使用 `/opt/dsh` 的 Core `0.2.3-alpha.4`、Node `v24.22.3`。历史 Alpha 3 锚点是 `.probe/install-root-alpha3`，不是这次运行的宿主。测试解析以真实路径限制在安装根内，不从仓库借包。
 
+### 本轮验收（2026-12-10，未发布 v4）
+
+以下为工作树 `584d3c9` 的实际运行。组合使用真实 DSH Loader 和测试自有的模型响应、会话及临时存储；没有使用真实模型或用户 Profile。
+
+| 执行 | 结果与边界 |
+|---|---|
+| 便携单测（显式不可用的宿主锚点） | **498/498 通过**，46 个测试文件，无跳过。含真实客户端 factory 的纯逻辑；不含渲染和宿主 schema，不与下一行相加。 |
+| `DSH_INSTALL_ROOT=/opt/dsh npm test` | **529 通过、1 失败、0 跳过**。唯一失败是渲染文件无法装载：此安装不提供 `react`、`react-reconciler` 及其 `constants`。原四组渲染断言未执行，不是四组通过或跳过。 |
+| `DSH_INSTALL_ROOT=/opt/dsh npm run test:composition` | **100 通过、1 失败、2 跳过**。当前 PTC 的 SDK 声明实测通过；真实 `run_code` worker 因本机无可用只读沙箱后端被宿主拒绝，未降级重跑。两项旧 TypeScript/Python executor 用例因当前宿主不提供对应包而跳过。 |
+| `npm run check`；`npm pack --dry-run --json --ignore-scripts` | 包身份和文档检查通过。预演清单 35 项，客户端只含一个浏览器模块，不含测试、模拟服务或第二份设置实现。未安装、发布或推送。 |
+| `npm run check:quality`；质量工装测试 | 私有冻结样本 `heldout.queries.json` 不在此检出，验证器退出 1；工装 14 通过、1 项因同一输入缺失失败。未重标样本，也不提供检索评分。 |
+
+专项覆盖：旧模型操作无副作用、下一步才给执行权、同名同 wire 换版、合法环境包装、隔离的非本地环境（传输打开次数 0）、迟到回执、归属变化后的重新加载、真实会话恢复与 fork 隔离。本轮没有在线 GUI、真实远端执行、真实 provider、token/时延收益或完整 rc.1 复跑的证据；不扩大版本兼容声明。
+
 ### 0.3 历史运行证据（2026-12-02，0.7.3 / 协议 v3）
 
 Node **v24.19.0**（单测与组合均在本机 Node 下运行）。未安装、未重启、未访问在线 GUI、未跑真实 provider。
@@ -67,7 +81,7 @@ Node **v24.21.0**（DSH NEXT 运行时自带）。`DSH_INSTALL_ROOT` 指向 `.pr
 
 产品侧本批改动：`createDiscoveryEngine` 显式 `protocolVersion: 3`；`mask` 加 `getAlwaysVisible` provider（掩码 allow-list 并入常驻）；`agent/created` 内同步 `lifecycle.runtimeFor` 再 `mask.ensure`（修复首轮 own-scope 逃逸）；`requireState` 不覆盖既有锁、disposed 即 `ENGINE_DISPOSED`；`handleLoad` 的 alwaysVisible 在 tolerant 模式不写 selected（改 `alreadyResident`）；`errorCodes` 补 `ENGINE_DISPOSED`；`locale` entry 表补 `tool_unload` 双语；`client.js` FIXED_ENTRIES 同步为 4。配置 schema 保留 inert 字段：`ptcCompatibility`/`compactBuiltin*`/`requireTrustedEpoch(+ForSubagents)`/`allowMissingSessionQuery`。
 
-### 0.2 本次运行证据（2026-11-06，DSH Core 0.2.2-rc.1 适配，未提交工作区）
+### 0.2 历史运行证据（2026-11-06，DSH Core 0.2.2-rc.1 适配，未提交工作区）
 
 Node **v24.21.0**（DSH NEXT 运行时自带）。`DSH_INSTALL_ROOT` 指向从 DSH NEXT `2.0.22-next` 桌面壳 `app.asar` 解包的私有锚点 `.probe/install-root-rc1`（Core / dsh-tools / executor 均为 `0.2.2-rc.1`，Cordis `4.1.0`，schemastery `3.19.0`）；锚点缺 `react-reconciler`。TMP 指向工作区私有目录。
 
@@ -166,8 +180,8 @@ Node **v24.21.0**（DSH NEXT 运行时自带）。`DSH_INSTALL_ROOT` 指向从 D
 | native 披露、guard、admission 恢复 | 真实 Loader / mock provider 验证合法下一步调用、撤权、换版、恢复与隔离 |
 | 状态一致性 | 旧 action 无副作用；宿主撤权后保留晚 seed 撤销墓碑、关闭排空、同 id 恢复与步骤快照验证 |
 | 旧 epoch/journal/projection | 已移除；对应配置键也已从 Config 与设置页删除（不再是保留的兼容字段） |
-| 设置页 | VM/配置面通过；四项渲染用例缺依赖跳过，当前 GUI 未验收 |
-| PTC | SDK 掩码同源测试通过；真实 worker/transport 未覆盖 |
+| 设置页 | 发布用 factory 的纯逻辑和宿主配置接线通过；当前锚点缺渲染依赖，完整单测未全绿，在线 GUI 未验收 |
+| PTC | SDK 掩码测试通过；真实 worker 已尝试，宿主在只读沙箱处拒绝启动，不能宣称调用成功 |
 | 性能、真实 wire、自然语言搜索指标 | 本轮仅有掩码事件/引用计数；无 token、TTFT 或搜索评分 |
 | npm / GitHub Release / STORE / Profile | 相互独立，需核对各自实际状态；不从源码版本推断 |
 
@@ -181,7 +195,7 @@ Node **v24.21.0**（DSH NEXT 运行时自带）。`DSH_INSTALL_ROOT` 指向从 D
 
 1. **真实 provider wire、token、TTFT 与任务净收益**：没有可据此发布的 A/B/C 指标。历史域内微基准不代表端到端时延。
 2. **检索质量**：类别词不得独立命中的门禁已修；Recall@K、误命中率与模型正确选择率仍未完成。私有 validator 的历史结果为 20 PASS / 1 FAIL（H037/H044 类别期望误标），不是产品搜索评分。
-3. **当前目标宿主的完整重验**：`0.2.3-alpha.3` 解包锚点上全量 unit 和 Loader/mock provider composition 已运行；Alpha 3 路径依赖私有 registry 结构，其他版本仍须重新核验。`0.2.2-rc.1` 的历史全量结果保留在旧记录中，但本机该锚点已无 `node_modules`，`0.7.3` 本轮**未复跑** rc.1；核心名单对 rc.1 采用并集保留，不等于已在 rc.1 上重新验收。真实模型/程序 worker、完整 prompt 组合压力与浏览器自然操作仍未覆盖，不能把公共安装测试当成在线桌面 Profile 已验收。
+3. **完整宿主重验**：本轮 Alpha 4 的失败与跳过见上表。Alpha 3、rc.1 记录仍绑定历史版本；没有针对协议 v4 重跑两者的完整套件。真实 provider、程序 worker 成功执行和浏览器自然操作都不能从 Loader 测试推定。
 4. **持久化与切换**：crash/fsync、无停顿热替换原子绑定、完整 HMR 压力仍不能从正常恢复或 admission 记录例外推。
 5. **旧子系统已移除，不是"待修复"**：epoch/journal/projection/trusted-epoch/PTC 开关/描述精简的既有缺口随 0.6.0 整体删除；对应断言不迁移为"仍待实现"。
 
