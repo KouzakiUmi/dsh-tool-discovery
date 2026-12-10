@@ -1,10 +1,11 @@
-// 使用安装内的 native root 和官方 switch 插件；只选择本地环境，不连接其他主机。
+// 使用安装内的 native root 和官方 switch 插件；测试不连接其他主机。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dshModule, hasDshModule } from '../../contracts/install-resolver.mjs'
+import { createEntryDefinitions } from '../../adapters/dsh/entries.mjs'
+import { dshModule, dshPackageJson, hasDshModule } from '../../contracts/install-resolver.mjs'
 import { makeTmpRoot } from '../../contracts/harness.mjs'
 import { executeToolCall, forkServices } from './harness.mjs'
-import { setup, agentFor, turn, call, queueResponse, store, namesAt, resultFor, textOf } from './rc1-helpers.mjs'
+import { setup, agentFor, turn, call, queueResponse, store, namesAt, resultFor, textOf, entries } from './rc1-helpers.mjs'
 
 const switchHost = { skip: !hasDshModule('@deepseek-ai/dsh-tool-environment') }
 async function setupSwitch(t) {
@@ -17,6 +18,26 @@ async function setupSwitch(t) {
   assert.ok(boot.ctx.get('toolEnvironments'), '官方 switch 插件必须已激活')
   return boot
 }
+
+test('发现入口的执行位置仅为可选定义元数据，旧宿主忽略它不改变工具协议', async () => {
+  const { defineTool, projectToolSchema } = await import(dshModule('@deepseek-ai/dsh-tools'))
+  const build = factory => createEntryDefinitions({ defineTool: factory })
+  const actual = build(defineTool)
+  const offeredModes = []
+  // rc.1 的 defineTool 只读取它当时认识的选项，没有 environment；在新宿主也测这个边界。
+  const unmarked = build(({ environment, ...options }) => {
+    offeredModes.push(environment)
+    return defineTool(options)
+  })
+  assert.deepEqual(actual.map(d => d.name), entries)
+  assert.deepEqual(offeredModes, entries.map(() => 'independent'))
+  const isRc1 = dshPackageJson('@deepseek-ai/dsh-tools').version === '0.2.2-rc.1'
+  for (let i = 0; i < actual.length; i++) {
+    assert.deepEqual(projectToolSchema(actual[i], true), projectToolSchema(unmarked[i], true))
+    assert.equal(unmarked[i].environment, undefined)
+    if (isRc1) assert.equal(actual[i].environment, undefined)
+  }
+})
 
 test('Alpha 4 switch：普通工具未准入和同响应都不执行；下一请求执行实际声明的宿主包装', switchHost, async t => {
   const boot = await setupSwitch(t)
@@ -57,6 +78,62 @@ test('Alpha 4 switch：普通工具未准入和同响应都不执行；下一请
     assert.equal(textOf(resultFor(agent, id)), id)
     assert.equal(store.bodyCount(id), 1, id)
   }
+})
+
+test('Alpha 4 switch：非本地环境仍可发现和准入，但普通工具不能因此在该环境执行', switchHost, async t => {
+  const boot = await setupSwitch(t)
+  const { environments, toolEnvironments, workingDirectory, tools } = boot.ctx
+  const host = environments.handle('fixture-memory-only')
+  let opens = 0
+  t.after(environments.register({ handle: host, displayName: 'In-memory fixture' }, {
+    async open() { opens++; throw new Error('This fixture provides no transport') },
+  }))
+  assert.ok(toolEnvironments.hosts().some(h => h.handle === host && !h.local))
+  const agent = await agentFor(t, boot, 'discovery-on-nonlocal')
+  // Seed the same committed selection that the official switch service reads on resume.
+  // Do not call set(nonlocal): its remote directory check would require a live transport.
+  const selected = { id: host, cwd: '/fixture-only' }
+  agent.session.append('workspace-root/change', { cwd: workingDirectory.get(agent.session), environment: selected })
+  assert.deepEqual(toolEnvironments.selectionOf(agent.session), { host, cwd: selected.cwd })
+
+  const hidden = 'fixture_hidden_inherited'
+  const prepared = new Map()
+  t.after(boot.ctx.on('tools/pre-execute', (exec, next) => {
+    if (exec.agent === agent) prepared.set(exec.callId, exec.environment)
+    return next()
+  }))
+  queueResponse({ toolCalls: [
+    call('list', 'tool_list', { view: 'available', category: 'all' }),
+    call('search', 'tool_search', { query: 'hidden inherited tool', category: 'all' }),
+    call('load', 'tool_load', { names: [hidden] }),
+  ] })
+  queueResponse({ toolCalls: [call('unsupported', hidden, { text: 'should not execute' })] })
+  queueResponse({ text: 'done' })
+  await turn(agent)
+  const results = ['list', 'search', 'load'].map(id => resultFor(agent, id))
+  assert.deepEqual(results.map(r => r.isError), [false, false, false], results.map(textOf).join('\n'))
+  const payloads = results.map(r => JSON.parse(textOf(r)))
+  assert.ok(payloads.every(p => p.ok === true))
+  assert.ok(payloads[0].data.names.includes(hidden))
+  assert.ok(payloads[1].data.candidates.some(c => c.name === hidden))
+  assert.ok(boot.ctx.get('progressiveDiscovery').tracker.get(agent.session.id, hidden))
+  assert.deepEqual([...prepared], [['list', undefined], ['search', undefined], ['load', undefined]])
+  for (const name of entries) {
+    const registered = tools.registered(name, agent)
+    assert.equal(registered.environment, 'independent')
+    assert.equal(tools.get(name, agent), registered, 'official switch style leaves independent entries alone')
+  }
+  assert.equal(namesAt(0).includes(hidden), false)
+  assert.ok(namesAt(1).includes(hidden))
+  assert.equal(tools.registered(hidden, agent).environment, undefined, '发现入口不能改变业务工具的执行位置')
+  assert.equal(resultFor(agent, 'unsupported').isError, true)
+  assert.match(textOf(resultFor(agent, 'unsupported')), /runs only in the local environment.*fixture-memory-only/)
+  const events = agent.session.snapshotEvents()
+  const deniedCall = events.find(e => e.type === 'tool/call' && e.data.callId === 'unsupported')
+  const denied = events.find(e => e.type === 'tool/result' && e.sourceEventSeqs?.includes(deniedCall.seq))
+  assert.equal(denied.data.error.code, 'ENVIRONMENT_UNSUPPORTED')
+  assert.equal(store.bodyCount('unsupported'), 0)
+  assert.equal(opens, 0)
 })
 
 test('Alpha 4 switch：登记在执行准备后换成同名同 wire 实例仍拒绝；重载和提供方撤权真实生效', switchHost, async t => {
