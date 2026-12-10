@@ -62,7 +62,7 @@
 2. **验证证据**：记录实际命令、退出码、版本、快照与未覆盖项。portable、host-bound、composition、真实 provider/DOM 是不同层。
 3. **分发与运行状态**：源码提交、GitHub 构建资产、npm、STORE、Profile 安装与在线 GUI 相互独立；需要各自的实际证据。
 
-此工作树协议版本是 `4`，包 manifest 为 `0.8.0`（未发布此改动）。`engines.dsh >=0.2.2-rc.1`；`dshReleases` 将 rc.1 和 Alpha 3 标为 `compatible`，不以本地 Alpha 4 部分测试扩大声明。安装准入范围不是逐版本兼容测试。
+此工作树协议版本是 `4`，包 manifest 为 `0.8.0`。`engines.dsh >=0.2.2-rc.1`；`dshReleases` 将 rc.1 和 Alpha 3 标为 `compatible`，不以本地 Alpha 4 部分测试扩大声明。安装准入范围不是逐版本兼容测试。
 
 ## 5. 验证前提与公开边界
 

@@ -16,7 +16,7 @@
 
 ---
 
-> 本文描述**尚未发布的协议 v4 工作树**，不是 npm `0.7.3` 的用法。已删除 `tool_unload`；旧 `tool_load({action:"unload"})` 也不会撤销选择。只支持 DSH Core 0.2.2-rc.1+；现行参数与迁移边界见[当前实现契约](plugin/docs/00-current-contract.md)。
+> 本文描述**协议 v4（源码版本 `0.8.0`）**。已删除 `tool_unload`；旧 `tool_load({action:"unload"})` 也不会撤销选择。只支持 DSH Core 0.2.2-rc.1+；现行参数与迁移边界见[当前实现契约](plugin/docs/00-current-contract.md)。npm 发布状态以 [registry](https://www.npmjs.com/package/dsh-tool-discovery) 为准。
 
 ## 功能预览
 
@@ -321,7 +321,7 @@ DSH profile；但会在被 Git 忽略的 `plugin/fixtures/tmp/` 下创建临时�
 
 ## 获取源码
 
-此工作树的包清单为 **`0.8.0`**（尚未发布）；协议 v4 的改动不在 npm 既有的 `0.7.3` 包内。正式版本及其 provenance 应以
+本分支的源码版本为 **`0.8.0`**（协议 v4）。npm 是否已发布及其 provenance 应以
 [registry](https://www.npmjs.com/package/dsh-tool-discovery) 为准，GitHub 构建版存在本身不证明 npm 已发布。
 某次下载究竟带哪个版本，以 tarball 内清单为准，不假设 `main`、Release 名与本文始终一致。
 

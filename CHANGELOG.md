@@ -23,7 +23,7 @@ Nothing in this file is a product-acceptance statement. For the authoritative pe
 what is verified, what is unverified, and what this version refuses to support — see
 [`plugin/docs/05-current-status.md`](plugin/docs/05-current-status.md).
 
-## Unreleased
+## [0.8.0] — 2026-12-11
 
 - **Breaking: discovery protocol v4 exposes only `tool_list`, `tool_search` and `tool_load`.** Remove calls to `tool_unload`; there is no replacement command. `tool_load({action:"unload"})` is rejected without changing selections. Standalone consumers must stop using `handleUnload`, `validateUnloadRequest` and `removeSelection`. The durable admission format is unchanged; host withdrawal and replacement still invalidate old access.
 - Language changes apply to entries, category cards and subsequent success/error receipts in existing sessions without recreating the engine or resetting admissions. The default, uncapped load no longer scans all selected tools to check an inactive quota.
@@ -34,7 +34,7 @@ what is verified, what is unverified, and what this version refuses to support �
 - `BUDGET_EXCEEDED` keeps its code; its `recovery` changes from `reduce_batch_or_wait_for_compaction` to `reduce_request_or_review_limits`. Split oversized batches; for a full active set, change the cap or start a separate session. Context compaction never clears admissions.
 - `COMPACTION_REQUIRED` and `TOOL_EPOCH_UPDATED` remain exported for existing `./domain` consumers, but the current adapter no longer throws them. Their messages drop cache-epoch and compaction wording; `COMPACTION_REQUIRED` recovery changes from `wait_for_successful_compaction` to `review_protocol_version`.
 - Remove the unused `loadAction` locale key and the stale `locale` parameter from the guard JSDoc; document the host agent-id/session-id invariant that durable resume relies on.
-- Update the real-host test composition for Core `0.2.3-alpha.4`'s split Session services without dropping the rc.1 setup. Test real Session resume and SDK projection separately from OS-sandboxed PTC execution. The source manifest moves to `0.8.0` for this breaking protocol change (not published yet); host compatibility declarations (`engines.dsh`, `dshReleases`) are unchanged.
+- Update the real-host test composition for Core `0.2.3-alpha.4`'s split Session services without dropping the rc.1 setup. Test real Session resume and SDK projection separately from OS-sandboxed PTC execution. The source manifest moves to `0.8.0` for this breaking protocol change; host compatibility declarations (`engines.dsh`, `dshReleases`) are unchanged.
 
 ## [0.7.3] — 2026-12-02
 
