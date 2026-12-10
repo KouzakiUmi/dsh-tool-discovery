@@ -65,7 +65,7 @@ verification step; inspect its scope before using it.
 ## State and budget rules that tests must preserve
 
 - Entry execution commits selected and admission immediately; the next request adopts disclosure. The step admission snapshot prevents same-response own-scope authorization.
-- Failed load/unload batches leave selected, admission and budgets unchanged. Idempotent unload records a tombstone even before durable seed.
+- A failed load leaves selections, admission and budgets unchanged. The model has no removal operation. Host withdrawal or definition replacement invalidates the old binding; a late durable seed must not revive it.
 - Durable snapshots use rc.1 table.delete for the final revoke; queued writes drain before storage close. Same-process resume reloads by session key.
 - Repeated same-version loads omit repeated skill delivery; version changes require a new load.
 - All optional hard caps default to `null`; positive integers opt in. Defaults 20/5 still paginate, and explicit max limits also cap omitted-limit defaults.

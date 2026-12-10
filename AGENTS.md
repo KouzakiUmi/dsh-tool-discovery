@@ -2,16 +2,16 @@
 
 ## 目的与设计依据
 
-本项目为 DSH 提供渐进式工具发现：通过 `tool_list`、`tool_search`、`tool_load`、`tool_unload` 控制工具披露，并在执行链增加准入门禁，不替代宿主注册表、审批、沙箱或派发。
+本项目为 DSH 提供渐进式工具发现：模型只有 `tool_list`、`tool_search`、`tool_load` 三个入口，不能主动卸载。执行门禁不替代宿主注册表、审批、沙箱或派发。
 
 现行行为以 [当前实现契约](plugin/docs/00-current-contract.md) 为入口；0.2.2-rc.1+ 的重设计规格见 [14-rc1-redesign](plugin/docs/14-rc1-redesign.md)。历史协议文档中的旧默认值与展示模式不得直接作为当前需求。
 
 ## 架构与关键取舍
 
 - `plugin/domain` 是不依赖宿主的目录、预算、选择与准入内核；`plugin/adapters/dsh` 负责宿主注册、日志、生命周期、掩码（mask.mjs）、admission store（admission.mjs）与执行门禁（guard.mjs）；`plugin/client` 为设置界面。
-- 准入是单一事实源：tool_load 立即写 `selected` 并 admit 到 admission tracker，掩码 allow-list 随之即时更新——工具从**下一请求**起出现在声明里；tool_unload 撤销 admitted，下一请求起消失。同一步 toolSet 已定型，load 当步不可调；assemble 只记录绑定 toolSet 的准入快照，guard 据此拒绝 own-scope 同响应新 load 的调用。常驻 volatile 名单在后续请求同步到 engine/mask/guard，own-scope 门禁开关按新 runtime 采用。
-- 掩码 allow-list = 入口四件 + frameworkRetained + alwaysVisible（含 preset/核心自证）+ admitted 名，经 `restrictableNames` 过滤；换掩码先装新再解除旧，遮不住的 own-scope 注册由 `gateOwnScopeTools` 门禁兜底（默认 true 也要 admission）。
-- 生效边界 `disabledPresets`（默认 `["minimal"]`，替换语义，`[]` = 全开）：命中的 preset 里插件惰性——掩码改 `restrict({deny: 四入口})`（只遮入口、不枚举 allow），guard 只拒这四个入口、其余名字不做准入判定。判定读 `agentPresets.composedPreset(agent.ctx)`，读不到按正常流程（不猜、不静默停用）。
+- 准入是单一事实源：`tool_load` 立即提交选择并更新掩码，下一请求起披露；宿主撤权、下架或换版使旧准入失效。同一步工具集已定型，步骤快照拒绝 own-scope 同响应的新 load 调用。常驻名单在后续请求同步，own-scope 开关由新 runtime 采用。
+- 掩码 allow-list = 三个入口 + frameworkRetained + alwaysVisible（含 preset/核心自证）+ admitted 名，经 `restrictableNames` 过滤。换掩码先装新再解除旧；自注册且不可遮的工具默认也要 admission。
+- 生效边界 `disabledPresets`（默认 `["minimal"]`，`[]` = 全开）：命中时改 `restrict({deny: ENTRY_TOOL_NAMES})`，只隐藏和拒绝三个入口；其余名字按原宿主行为。判定读 `agentPresets.composedPreset(agent.ctx)`，读不到按正常流程。
 - volatile 配置热改的唯一同步点是 **`loader/volatile-update`**：宿主的 volatile 写入不重挂载插件，只原地更新引用并 emit 该事件；而 `agent/pre-step` 在本步 `tools.resolve()`/`systemPrompt.assemble()` **之后**才触发，只靠它重算会让该步的声明、toolSet 与 guard 三套状态撕裂（停用切换会死锁）。可热改字段：`alwaysVisible`、`initialToolsEnabled`、`alwaysAllowPresetTools`、`gateOwnScopeTools`、`disabledPresets`、`tolerantLoadProtected`、`respectAlwaysVisible`、`budgets`、`locale`（重建入口 definition）、`categoryConfig`；`frameworkRetained` 保持非 volatile（只读，经 volatile 节点 meta 通道下发）。宿主在 apply 前已按 schema 解析，`validateConfig` 必须解包这些字段的 `{get()}` 引用。
 - admission 由 `storageDomain` 服务持久化（best-effort）：按会话完整快照，rc.1 撤空用 `table.delete()`；晚 seed 合并本地 touched/撤销墓碑，排队写入等待 open，卸载排空写链再 close。持续 I/O 错误不能承诺撤权跨重启已落盘。resume 按会话重读并按 schemaDigest 对齐，不符丢弃；创建即 ready。
 - 执行门禁只增拒绝：admitted 且 digest 与当前目录一致才放行；目录外且 non-restrictable 的 own-scope 名字放行（宿主语义兜底）。入口名被同名覆盖即拒绝该名执行。runtime 缺失（异常态，如 warmup 失败）时对**不可遮**的 own-scope 名字 fail-closed——它们是宿主遮不住、只能靠准入拦的那一面。
@@ -35,7 +35,7 @@
 
 修改前先对照有效设计与实际调用链，再判断测试是否表达当前目标。不得通过放宽生产门禁、跳过测试或删除有效断言消除失败。
 
-关键验收包括：隐藏 global 工具未 load 不披露也不执行；own-scope 工具披露（遮不住）但未 admitted 时不执行（gateOwnScopeTools=true）；同响应 load 不追认执行；合法下一轮调用可用；tool_unload 后下步不在声明且不可执行；换版/撤权后不执行；admission 在 storageDomain 可用时 durable；own-only 恢复与跨会话隔离；插件卸载不复活旧 runtime；配置保存和中英文界面接线正确。
+关键验收包括：隐藏 global 工具未 load 不披露也不执行；own-scope 虽已披露但默认仍需准入；同响应 load 不追认，合法下一轮可用；旧模型卸载请求不得改变准入；宿主换版/撤权后不可执行；admission 可持久化、恢复且跨会话隔离；停用插件不复活旧 runtime；配置保存与中英文文案使用真实路径。
 
 - 单测：`npm test`；组合：`npm run test:composition`；一致性：`npm run check`；质量数据集：`npm run check:quality`。
 - 核心工具基线跟版：`node scripts/scan-core-tools.mjs --root <已核验的解包安装根> [--out <候选清单.json>]`，只报告静态候选与差异；按实际注册核验后再更新 `plugin/domain/core-tools.mjs`；契约见 `plugin/docs/12-core-tools-maintenance.md`。名单是受支持宿主的并集：升级时保留仍受支持旧宿主独有的名字，新宿主不会投影不存在的名字。

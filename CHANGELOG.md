@@ -25,8 +25,10 @@ what is verified, what is unverified, and what this version refuses to support â
 
 ## Unreleased
 
+- **Breaking: discovery protocol v4 exposes only `tool_list`, `tool_search` and `tool_load`.** Remove calls to `tool_unload`; there is no replacement command. `tool_load({action:"unload"})` is rejected without changing selections. Standalone consumers must stop using `handleUnload`, `validateUnloadRequest` and `removeSelection`. The durable admission format is unchanged; host withdrawal and replacement still invalidate old access.
+- Language changes apply to entries, category cards and subsequent success/error receipts in existing sessions without recreating the engine or resetting admissions. The default, uncapped load no longer scans all selected tools to check an inactive quota.
 - Keep historical initial-budget fields readable through `./domain` and in existing profiles, but stop presenting them as enforced settings. A skill-card byte limit is still available to standalone consumers; DSH does not supply skill cards. `maxInitialCategories` limits `tool_list` pages, not the first request.
-- `BUDGET_EXCEEDED` retains its protocol code and envelope; its `recovery` value changes from `reduce_batch_or_wait_for_compaction` to `reduce_request_or_review_limits`. Active capacity can be reclaimed with `tool_unload`; context compaction does not clear admissions.
+- `BUDGET_EXCEEDED` keeps its code; its `recovery` changes from `reduce_batch_or_wait_for_compaction` to `reduce_request_or_review_limits`. Split oversized batches; for a full active set, change the cap or start a separate session. Context compaction never clears admissions.
 - Update the real-host test composition for Core `0.2.3-alpha.4`'s split Session services without dropping the rc.1 setup. Test real Session resume and SDK projection separately from OS-sandboxed PTC execution. Package version and manifest compatibility declarations are unchanged.
 
 ## [0.7.3] â€” 2026-12-02

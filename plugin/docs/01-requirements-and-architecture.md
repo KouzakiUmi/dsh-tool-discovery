@@ -12,9 +12,9 @@
 
 ### 2.1 当前目标
 
-- 首轮提供 `tool_list`、`tool_search`、`tool_load`、`tool_unload` 四个入口、有界类别导航和初始工具集合；不是只提供四个入口。
-- 浏览与搜索不改变选择；按名称或候选加载当前合格定义，撤销则收回准入。两者都不执行目标工具、不批准副作用。
-- admission 是披露和执行的共同事实源。加载或卸载立即提交，声明从下一请求起变化；同一步的 toolSet 已定型，加载当步不可调用新工具。
+- 原生首轮提供 `tool_list`、`tool_search`、`tool_load` 和初始工具集合；类别导航由 `tool_list` 按需返回，不预注入。
+- 浏览与搜索不改变选择；按名称或候选加载当前合格定义，不执行目标工具或批准副作用。没有模型主动撤销操作。
+- admission 是披露和执行的共同事实源。加载立即提交，声明从下一请求起变化；同一步的 toolSet 已定型，加载当步不可调用新工具。宿主可以撤回资格。
 - 宿主仍负责名称解析、参数校验、审批、沙箱、输出、超时、取消、调度和 UI；guard 只增拒绝，不替代原调度链。
 
 ### 2.2 非目标
@@ -23,19 +23,19 @@
 
 ### 2.3 初始集合
 
-四入口在正常 preset 里始终保留（`disabledPresets` 命中的 preset 除外，见 [00](<00-current-contract.md>)）；手动 `alwaysVisible` 默认使用核心工具名单，`initialToolsEnabled` 控制手动初始注入。`alwaysAllowPresetTools` 独立保留当前实际绑定 preset 的自有可见工具；默认模式还允许核心同名自证。`frameworkRetained` 是可信组合配置。具体例外与开关见 [00](<00-current-contract.md>)。
+三个入口在正常 preset 里始终保留。手动 `alwaysVisible` 默认使用核心工具名单，`initialToolsEnabled` 控制手动初始注入。`alwaysAllowPresetTools` 独立保留当前绑定 preset 的自有可见工具；默认模式还允许核心同名自证。`frameworkRetained` 是可信组合配置。具体例外与开关见 [00](<00-current-contract.md>)。
 
 ## 3. 交互形态
 
 ```text
-四入口 + 类别导航 + 初始工具
+三个入口 + 初始工具
         ↓ 浏览 / 搜索 / 精确名称
  tool_load → 立即提交 selected 与 admission
         ↓ 下一请求披露 → guard → 宿主原执行链
- tool_unload → 立即撤销 admission → 下一请求收回，立即拒绝执行
+ 宿主撤权或换版 → 旧准入不能继续执行
 ```
 
-不强制先浏览或搜索；已知名称可直接加载。候选 ref 和可选 revision 受当前会话、目录资格及版本校验。协议版本为 `3`，入口拒绝未知字段及模型指定的会话身份、路径或代码。
+不强制先浏览或搜索；已知名称可直接加载。候选 ref 和可选 revision 受当前会话、目录资格及版本校验。协议版本为 `4`，入口拒绝未知字段及模型指定的会话身份、路径或代码。
 
 ## 4. 数据与职责
 
@@ -47,7 +47,7 @@
 |---|---|
 | catalog / categories | 基于当前 scope 可见绑定建立目录与分类，不赋予权限 |
 | list / search | 名称浏览和候选搜索，不提交选择 |
-| protocol / budgets / state / engine | 参数校验、预算和选择事务；加载与撤销立即提交 |
+| protocol / budgets / state / engine | 参数校验、预算和加载事务；宿主目录变化使旧选择失效 |
 | registry / restriction-view | 从忽略本插件掩码的可见面建立目录，保证被遮工具仍可发现 |
 | mask / restrict | 控制可遮工具披露，先安装新限制再解除旧限制 |
 | guard / admission | 执行前按准入与当前定义摘要判断，只增拒绝 |
@@ -60,7 +60,7 @@
 
 ### 6.1 披露掩码
 
-allow-list = 四入口 ∪ `frameworkRetained` ∪ alwaysVisible（手动、preset、核心自证）∪ admitted，之后经 `restrictableNames` 过滤。宿主 `agent/created` 内同步建立 runtime 并安装初始掩码，`agent/pre-step` 兜底对齐；自身掩码造成的变更反馈按注册表指纹跳过。
+allow-list = 三入口 ∪ `frameworkRetained` ∪ alwaysVisible（手动、preset、核心自证）∪ admitted，之后经 `restrictableNames` 过滤。宿主 `agent/created` 内同步建立 runtime 并安装初始掩码，`agent/pre-step` 兜底对齐；自身掩码造成的变更反馈按注册表指纹跳过。
 
 当前 agent 自己 scope 注册的工具不能被掩码遮住，可能直接披露；默认启用的 `gateOwnScopeTools` 对目录内工具执行准入门禁，目录外且不可遮的名字按宿主语义放行。
 
@@ -84,7 +84,7 @@ allow-list = 四入口 ∪ `frameworkRetained` ∪ alwaysVisible（手动、pres
 
 | 决策 | 收益 | 边界 |
 |---|---|---|
-| 四入口分离发现、加载与撤销 | 显式控制准入与披露 | 可能增加模型往返 |
+| 三入口分离浏览、搜索与加载 | 已知名可直接准入，后续步骤复用选择 | 发现可能增加往返 |
 | 掩码加执行门禁 | 不替换宿主执行链 | own-scope 不可遮，历史 schema 可能保留 |
 | 准入单一事实源与持久快照 | 披露和执行一致，支持恢复 | 存储失败时仅内存有效 |
 | PTC SDK 与原生定义同源 | 使用同一掩码 | 不推断真实 provider 或所有版本已验收 |

@@ -8,8 +8,8 @@
 
 本插件不执行工具代理，也不建立第二个工具注册表。它通过宿主 agent 级 `restrict` 掩码控制披露，在执行链上增加准入门禁；宿主审批、沙箱、原生可见性和派发仍然有效。
 
-- 原生模式首轮保留四个发现入口与初始工具；类别卡是 `tool_list {}` 的分页结果，不会把每个分类的文案预先加进首轮提示。宿主当前 scope 自注册工具及历史声明的例外见下文。
-- **准入（admission）是按需披露与执行的共同事实源**：`tool_load` 后新工具下一步可用；`tool_unload` 立即撤销执行权，下一步不再主动声明。已发出的声明不能改写。own-scope 虽可能已经披露，也由绑定 toolSet 的准入快照拒绝同响应新 load 的调用。
+- 原生模式首轮保留三个发现入口与初始工具；类别卡是 `tool_list {}` 的分页结果，不预加到首轮提示。宿主当前 scope 自注册工具及历史声明的例外见下文。
+- **准入（admission）是按需披露与执行的共同事实源**：`tool_load` 后新工具下一步可用，会话记住选择。宿主撤权、下架、换版让旧准入失效，历史声明不构成执行权。own-scope 即使已披露，同响应的新 load 也不能追认执行。
 - Native 与 PTC 共用工具贡献层的掩码。0.2.2 通过 `view()` 读取可见定义，0.2.3-alpha.3 从注册表读取；Native 将获准的贡献作为直接工具，TypeScript PTC 将其作为 `run_code` SDK 绑定。Alpha 3 的准入快照使用宿主的 `toolStep`，旧宿主仍使用 `toolSet`。
 - 一个会话按 agent 建 runtime；runtime 在宿主 await 的 `agent/created` 内同步建立（含目录快照与初始掩码）。不承诺同会话多 agent 并发隔离，也不承诺无停顿热替换的原子派发绑定。
 - admission 在 `storageDomain` 服务可用时持久化（best-effort）：服务缺席、打不开或读写失败退化为纯内存，不阻断会话。resume 按 `schemaDigest` 与当前目录逐名对齐，不符的 durable 行丢弃、不落 selected。
@@ -18,7 +18,7 @@
 
 | 来源 | 默认与边界 |
 |---|---|
-| 四个发现入口 | 正常 preset 里始终保留，不由 `alwaysVisible` 删除；被同名覆盖时该名执行拒绝。停用场景见下方「生效边界」 |
+| 三个发现入口 | 正常 preset 里始终保留，不由 `alwaysVisible` 删除；被同名覆盖时该名执行拒绝。停用场景见下方「生效边界」 |
 | 手动名单 | `alwaysVisible` 缺省取手工维护的 `CORE_TOOL_NAMES`；显式数组是替换，不是追加；由 `initialToolsEnabled` 控制 |
 | 当前 preset | `alwaysAllowPresetTools=true` 独立保留实际绑定修订自己登记、且原生 scope 仍可见的工具；不等于所有 preset 或整个应用目录 |
 | 核心同名自证 | `respectAlwaysVisible=false` 且初始注入未关闭时，guard 可吸收当前 scope 实际提供的核心名单工具；手动空名单不是默认模式下的最终授权上限 |
@@ -26,20 +26,20 @@
 
 设置页的全局登记目录只是编辑辅助，不是会话的可调用集合。partial 目录未列出的项是 `unknown`，不能据此宣称未注册。
 
-**生效边界（`disabledPresets`）。** 默认 `["minimal"]`（宿主内置极简模式的 preset id），替换语义：`[]` 表示不停止任何 preset。绑定的 preset id 命中名单的会话里，插件保持惰性——`restrict({deny: 四个入口})` 只把发现入口移出可见面，其它工具一律不遮罩，执行链不增加任何准入拒绝。四个入口是应用级注册、不能按 preset 注销，所以"不生效"只能实现成"只遮入口、别的什么都不做"。判定读 `ctx.get('agentPresets').composedPreset(agent.ctx)`；拿不到 id（更老宿主或无 preset 服务）时按正常流程处理，不猜、也不静默停用整个插件。字段是 volatile。宿主 Loader 的 volatile 写入**不重挂载**插件，只原地更新引用并发 `loader/volatile-update`；adapter 监听该事件，在**下一个模型步骤的 toolSet/声明定型之前**重算掩码与常驻名单，所以下一个请求即采用新值。这一点必须如此：宿主的 `ReactLoopAgent.preStep` 顺序是 `tools.resolve()` → `systemPrompt.assemble()` → **最后**才 waterfall `agent/pre-step`，只在 pre-step 重算会让该步的声明、toolSet 与 guard 按三套状态判定，出现「声明里有却 unknown tool、声明里没有又无法换取」的撕裂面。
+**生效边界（`disabledPresets`）。** 缺省 `["minimal"]`，显式 `[]` 表示不停止任何 preset。依据 `agentPresets.composedPreset(agent.ctx)` 的真实绑定 id 精确匹配；读不到时不猜，按正常流程处理。命中时 `restrict({deny: ENTRY_TOOL_NAMES})` 隐藏本插件的三个入口，不遮其它工具或增加准入拒绝。入口是应用级注册，不按 preset 注销。适配器监听 `loader/volatile-update`，在下一个模型步骤的工具集定型前重算；只在 `agent/pre-step` 更新会晚于工具解析和系统提示组装。
 
 ## 2. 掩码与披露
 
-- 掩码 allow-list = 四个入口 + `frameworkRetained` + alwaysVisible（手动/preset/自证合并）+ admitted 名，再经 `restrictableNames` 过滤。更换掩码先安装新限制再解除旧限制。
-- 停用场景改用 `deny`：`restrict({ deny: 四个入口 })` 只移除入口，不枚举 allow，因此之后注册的全局工具不会被误遮；入口不在可遮面（同为 scope 覆盖等边角）时不装掩码。
+- 掩码 allow-list = 三个入口 + `frameworkRetained` + alwaysVisible（手动/preset/自证合并）+ admitted 名，再经 `restrictableNames` 过滤。更换掩码先安装新限制再解除旧限制。
+- 停用场景改用 `deny`，只移除三个入口，不枚举 allow，因此之后注册的全局工具不会被误遮；入口不在可遮面时不装掩码。
 - **`loader/volatile-update` 是保存后的同步点**：常驻名单、已停用 preset、重复 load 策略、语言、分类和按次预算可在已有会话采用。`gateOwnScopeTools` 与两个 TTL 虽可保存，不会改变已创建的运行时；`frameworkRetained` 是非 volatile 的只读部署配置。
-- `restrictableNames` 只含 global 与父 scope 注册；**agent 当前 scope 自己注册的工具遮不住**，可能直接披露——其执行由 `gateOwnScopeTools`（默认 true）门禁兜底：目录内仍要 admission，目录外名字放行（宿主语义兜底）。
+- `restrictableNames` 只含 global 与父 scope 注册；**agent 当前 scope 自己注册的工具遮不住**，可能直接披露。`gateOwnScopeTools=true`（默认）时，目录内自注册工具仍须准入；关闭后自注册且不可遮的工具不要求准入，即使在目录内。两种情况都不改变父级和全局工具的规则。
 - 本插件掩码切换引起的 `tools/change` 按注册表指纹跳过，不触发全量重算；第三方注册在同一 microtask 内对齐。
 - 目录从忽略本插件掩码的可见面构建：被遮的工具必须能被 `tool_list`/`tool_search` 发现，preset 名单也不被自己的掩码吃掉。
 
-## 3. 四入口
+## 3. 三个模型入口（协议 v4）
 
-四入口采用协议版本 `3`，拒绝未知字段、模型指定的会话身份、路径、代码或自由技能名。`tool_load`/`tool_unload` 不执行目标工具，也不批准副作用。
+模型入口只处理发现和准入，拒绝未知字段以及模型指定的会话身份、路径、代码或自由技能名。`tool_load` 不执行目标工具，也不批准副作用。
 
 ### 3.1 `tool_list`
 
@@ -77,9 +77,9 @@
 
 `tool_load` 成功后立即写 `selected` 并 admit：该名从**下一请求**起披露并可执行。重复 load 已 admitted 且同版本的名字返回成功但不重复回灌技能（省上下文）。加载被 alwaysVisible 覆盖的"受保护"名字在 `tolerantLoadProtected=true`（默认）时按成功处理，显式关闭时拒绝。
 
-### 3.4 `tool_unload`
+### 从 v3 迁移
 
-`{"names":[...]}` 必填，按名字撤销本会话 admission：从下一请求起不再披露，且立即不可执行。撤销不存在于当前 admitted 集合的名字幂等返回成功，并保留本地撤销墓碑，阻止晚到的存储 seed 复活。入口名、`frameworkRetained` 与 alwaysVisible 名单按 `INVALID_ARGS` 整批拒绝；所有名字校验通过前不修改选择或准入。
+删除对 `tool_unload` 的注册、调用和能力探测，不需要替换操作。`tool_load({action:"unload"})` 返回 `INVALID_ARGS`，已有准入不变。独立领域消费者用默认协议版本或显式传 `4`；不再导出 `validateUnloadRequest`、`removeSelection`，引擎不再提供 `handleUnload`。这不改变宿主撤权和存储格式：可恢复的旧准入仍须通过当前目录检查。旧名称不是保留名；第三方若注册同名工具，它不继承任何入口特权。
 
 ## 4. 执行门禁
 
@@ -87,13 +87,13 @@
 
 | 情况 | 判定 |
 |---|---|
-| 四个入口名被同名覆盖（实例不同） | 拒绝（fail-closed） |
+| 三个入口名被其它定义覆盖 | 拒绝（fail-closed） |
 | `frameworkRetained` / alwaysVisible 名单 | 放行（宿主链负责） |
 | `respectAlwaysVisible=true` 之外的宿主原生可见 | 核心名单自证吸收后放行 |
 | 目录内名字未 admitted | 拒绝 not-admitted |
 | admitted 但当前目录条目 name/schemaDigest 已变 | 拒绝 definition-changed，须重新 load |
 | 目录外且 non-restrictable（own-scope）名字 | `gateOwnScopeTools=true` 且名字在目录/可遮时要求 admission；否则放行 |
-| 停用场景（绑定 preset 在 `disabledPresets` 里） | 四个入口一律拒绝；其余名字不做任何准入判定（插件在该会话等于不存在） |
+| 停用场景（绑定 preset 在 `disabledPresets` 里） | 三个入口一律拒绝；其余名字不做任何准入判定 |
 
 披露不是执行许可：每次调用仍走宿主原生的审批、沙箱与权限链。
 
@@ -109,6 +109,6 @@
 ## 6. 配置兼容
 
 - DSH 设置只列当前适配器能执行的预算。旧首轮估值 `initialSchemaTargetTokens`、`maxInitialBytes` 兼容读取；`maxSkillBytesPerLoad` 对提供技能卡的独立领域调用仍有效。未知预算键仍拒绝。`maxInitialCategories` 限制 `tool_list` 分类页，`maxActiveTools` 限制按需选择项，两者不是首轮请求预算。
-- 超限不产生部分选择。`BUDGET_EXCEEDED` 的 `recovery` 为 `reduce_request_or_review_limits`；过大的批次可拆小，活跃数已满时可卸载不再需要的工具或调整配置。压缩不清空会话准入。两个 TTL 在建立运行时时固定，修改不会缩短既有会话中引用与游标的寿命。
+- 超限不产生部分选择。`BUDGET_EXCEEDED` 的 `recovery` 为 `reduce_request_or_review_limits`；过大的批次可拆小，活跃数已满时可开独立会话或调整配置。压缩不清空会话准入。两个 TTL 在建立运行时时固定，修改不会缩短既有会话中引用与游标的寿命。
 - 仍有效：`alwaysVisible`、`initialToolsEnabled`、`alwaysAllowPresetTools`、`respectAlwaysVisible`、`tolerantLoadProtected`、`gateOwnScopeTools`、`disabledPresets`、`frameworkRetained`、`budgets`、`locale`、`categoryConfig`。除 `frameworkRetained` 外全部是 volatile（运行中热改，见 §2）；`validateConfig` 必须解包它们的 `{get()}` 引用——宿主在 apply 前已按 schema 解析过配置。`alwaysVisible`、`initialToolsEnabled`、`alwaysAllowPresetTools`、`disabledPresets` 在后续请求 reconcile 时同步到 engine/mask/guard；已有按需 admission 不因常驻配置变更而隐式撤销。`gateOwnScopeTools` 在 runtime 建立时采用。
 - 已移除（不再出现在 Config schema、validateConfig 返回值或设置页）：`ptcCompatibility`、`compactBuiltinToolDescriptions`、`compactBuiltinToolOverrides`、`requireTrustedEpoch`、`requireTrustedEpochForSubagents`、`allowMissingSessionQuery`。旧 profile 里的同名键由宿主 schemastery 的非严格合并原样带过，不报错也不生效，无需迁移。

@@ -6,7 +6,7 @@
 
 ## 1. 一句话业务
 
-把"发现需要什么能力"与"向模型披露完整参数"分开。四个入口和初始工具集合先出现，其它工具经显式 `tool_load` 准入后下一轮才披露并可调用，`tool_unload` 则把已准入的工具从下一轮起收回。执行仍由宿主原链完成，本插件只在调度前加一层只增拒绝的门禁。
+把发现能力与披露完整参数分开。三个入口和初始工具先出现；其它受控工具经 `tool_load` 准入后，下一轮才披露并可调用。宿主撤权、下架或换版让旧选择失效。执行仍由宿主完成，插件只增加拒绝条件。
 减少披露是设计目标；是否节省 token 或总任务时延需要测量，不能从工具数量或域内微基准推断。
 
 ## 2. 分层与职责
@@ -16,9 +16,9 @@
 | 目录/版本 | [catalog](<../domain/catalog.mjs>)、[categories](<../domain/categories.mjs>) | 当前绑定快照、类别、schemaDigest/revision；不赋予宿主权限 |
 | 搜索/列表 | [search](<../domain/search.mjs>)、[list](<../domain/list.mjs>) | 任务候选、完整名称、游标；不提交选择 |
 | 参数/预算 | [protocol](<../domain/protocol.mjs>)、[budgets](<../domain/budgets.mjs>) | 严格字段校验、完整成功外壳计量、事务配额 |
-| 状态/组合根 | [state](<../domain/state.mjs>)、[engine](<../domain/engine.mjs>) | selected 提交、版本/锁串行化、`handleLoad`/`handleUnload` 立即提交 |
+| 状态/组合根 | [state](<../domain/state.mjs>)、[engine](<../domain/engine.mjs>) | `handleLoad` 立即提交选择，目录变化作废过期绑定，按会话串行化 |
 | 资格 | [registry](<../adapters/dsh/registry.mjs>)、[restriction-view](<../adapters/dsh/restriction-view.mjs>) | scope 原生可见性（忽略本插件掩码）与绑定代次；目录建于**无掩码视图** |
-| 掩码 | [mask](<../adapters/dsh/mask.mjs>) | 每 agent 一个 `restrict({allow})`；allow = 四入口 ∪ `frameworkRetained` ∪ alwaysVisible ∪ admitted，经 `restrictableNames` 过滤；换掩码先装新再解除旧 |
+| 掩码 | [mask](<../adapters/dsh/mask.mjs>) | 每 agent 一个 `restrict({allow})`；allow = 三入口 ∪ `frameworkRetained` ∪ alwaysVisible ∪ admitted，经 `restrictableNames` 过滤；换掩码先装新再解除旧 |
 | 准入 | [admission](<../adapters/dsh/admission.mjs>) | admission 权威存储：内存 Map + `storageDomain` 持久快照（best-effort，缺席退化纯内存） |
 | 生命周期 | [lifecycle](<../adapters/dsh/lifecycle.mjs>) | per-session/agent runtime，`runtimeFor` 在 `agent/created` 内同步建立、`commitAdmissions`/`revokeAdmissions`、resume 对齐持久行 |
 | 执行门禁 | [guard](<../adapters/dsh/guard.mjs>) | `tools.guard` 同步只增拒绝：admitted + 当前目录 digest 一致才放行；目录内未准入拒；`gateOwnScopeTools` 兜 own-scope；入口名被同名覆盖即拒 |
@@ -27,7 +27,7 @@
 
 宿主依赖与文件 I/O 留在 adapter；domain 不导入宿主包，也不读取真实 profile。
 
-## 3. 四入口如何闭环
+## 3. 从发现到执行
 
 ```text
 tool_list：浏览类别或名称 ────────┐
@@ -39,10 +39,10 @@ tool_load：解析当前绑定 → 配额 → 写 selected + admit（同一事�
                                 ▼
 原生调用：guard 只增加拒绝 → 宿主原策略与派发
 
-tool_unload：撤销 admitted + 清 selected ──► 下一 request 消失且拒执行
+宿主撤回绑定 ──► 作废 selected 与 admission，旧声明不能执行
 ```
 
-`tool_load`/`tool_unload` 都返回立即回执，但 effect 写"next_request"——同一步的 toolSet 已定型，load 当步不可调。目录外的 own-scope 名字宿主遮不住、可能直接披露，执行仍经 `gateOwnScopeTools` 兜底。任一 `ok` body、检索命中或掩码允许都不能独立完成整条链。
+`tool_load` 立即返回回执，但 effect 是 `next_request`：当步工具集已定型，不能立即使用新加载的工具。宿主不能遮住自注册工具；实际披露不等于准入，更不代替审批、参数校验或沙箱。
 
 ## 4. 准入与持久化
 
@@ -60,7 +60,7 @@ tool_unload：撤销 admitted + 清 selected ──► 下一 request 消失且�
 
 ## 6. 配置与门禁面
 
-- `gateOwnScopeTools`（volatile，默认 `true`）：own-scope 注册在 catalog 内且未 admitted → 拒绝；catalog 外 → 放行（宿主语义兜底）。关闭时目录外 own-scope 名直接放行。
+- `gateOwnScopeTools`（默认 `true`，由新 runtime 采用）：目录内的自注册工具未准入时拒绝；关闭时不对自注册且不可遮的工具要求准入。父级与全局工具的规则不变。
 - `alwaysVisible`/`initialToolsEnabled`/`alwaysAllowPresetTools`/`respectAlwaysVisible`/`tolerantLoadProtected`/`frameworkRetained`/`budgets`/`categoryConfig`/`locale` 见 [00](<00-current-contract.md>)。
 - 已移除（schema 与 validateConfig 都不再声明）：`ptcCompatibility`、`compactBuiltinToolDescriptions`/`Overrides`、`requireTrustedEpoch(+ForSubagents)`、`allowMissingSessionQuery`；`apply.inject` 不再需要 `sessionQuery`。旧 profile 里的同名键被宿主原样带过，不报错也不生效。
 - `engines.dsh >=0.2.2-rc.1`；peer 移除 `dsh-llm` 与 `dsh-tool-executor-ptc`。

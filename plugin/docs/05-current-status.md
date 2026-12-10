@@ -1,6 +1,6 @@
 # 05 · 当前状态
 
-更新日期：**2026-12-02**（Asia/Hong_Kong）。对应源码 manifest `0.7.3`：宿主支持为 **DSH Core `0.2.2-rc.1`+**，`dshReleases` 将 `0.2.2-rc.1` 与 `0.2.3-alpha.3` 标为 `compatible`；旧投影/epoch/journal/PTC/描述精简子系统整体移除。npm 发布状态以 registry 为准。
+更新日期：**2026-12-10**。本文区分尚未发布的协议 v4 工作树与已归档的 v3 运行记录；未用本轮结果更改 manifest 的兼容声明。
 现行行为见 [00 当前实现契约](<00-current-contract.md>)，验收判据见 [03](<03-implementation-and-acceptance.md>)。
 本文不登记未经重新核验的远端最新发布、STORE 收录或在线安装状态。
 
@@ -10,18 +10,18 @@
 旧文件中的“本轮”“当前宿主”“未发布”“待合并”仅在其取证时点成立，不自动滚动到今天。
 历史记录保留在 [04](<04-runtime-evidence.md>)、[06](<06-rewrite-changelog.md>)、[07](<07-lifecycle-recovery-coverage.md>)、[08](<08-trusted-epoch-baselines.md>)、[10](<10-store-compatibility.md>)、[11](<11-code-review-findings.md>) 与私有证据中。
 
-**版本坐标**：本源码 manifest 为 `0.7.3`、协议版本 `3`（仍是 3，协议未变）。npm 发布与 provenance 以 registry 为准；GitHub Release/tarball 不能替代 npm 发布证明。
+**版本坐标**：本源码 manifest 仍为 `0.7.3`，发现协议为 `4`；包版本、协议号、宿主版本和本地分支是不同坐标。本次未发布或安装。
 
 ### 0.1 版本与兼容
 
-- 包版本：`0.7.3`；协议版本：`3`（不再与 0.5.x 的 `2` 兼容，调用处须显式传 3 或依赖默认）。不要把包版本当 Core 版本。
+- 模型只有浏览、搜索、加载三个入口。独立领域调用使用默认协议号或显式传 `4`；没有模型主动卸载或替代 action。既有 durable 准入快照不改版本，仍按当前目录校验后恢复。
 - 安装准入由 `engines.dsh` = `>=0.2.2-rc.1` 声明（0.2.2-rc.1 的 app-boot 有它时只按它判定，不再逐个比对含 optional 在内的 dsh peer）；Core peer 范围同为 `>=0.2.2-rc.1`。`@deepseek-ai/dsh-llm` 与 `@deepseek-ai/dsh-tool-executor-ptc` peer 已随 0.6.0 移除。
 - `dshReleases`：`0.2.2-rc.1` 与 `0.2.3-alpha.3` 为 `compatible`，`0.2.1-alpha.1`/`0.2.1-alpha.2`/`0.2.0-rc.2` 为 `incompatible`；更晚版本未逐一验收。
 - `schemastery` peer 为 `>=3.18.5-alpha.1 <4`（0.2.3-alpha.3 自带 `3.20.0-alpha.2`）。
 - 核心工具基线：`CORE_TOOL_NAMES` 共 76 项，是受支持宿主的并集——Alpha 3 的 70 项，加上 rc.1 仍注册、Alpha 3 已无注册的 6 项（`cordis_inspect_list`/`cordis_inspect_query`/`create_worktree`/`propose_action`/`spawn_teammate`/`working_directory`）。基线由 Alpha 3 安装根 34 个 patch 文件并集扫描生成候选，再逐项核验字面注册、配置驱动名（`subagent_oar`）与动态贡献；扫描 Alpha 3 时 `missingFromBaseline=[]`，`absentFromComposition` 恰为上述 6 项，按跨版本保留契约不删除。静态候选不等于实际注册，见 [12](<12-core-tools-maintenance.md>)。
-- 组合测试锚点为 `.probe/install-root-alpha3`（从 DSH NEXT `2.0.25-next` 桌面壳 `app.asar` 解包；Core / dsh-tools 均为 `0.2.3-alpha.3`，Cordis `4.1.0`，schemastery `3.20.0-alpha.2`）。测试解析锚点优先读 `DSH_INSTALL_ROOT`，否则自动选择 `.probe/install-root-*` 中 Core 版本最高且 `@deepseek-ai/dsh/package.json`、`dsh-tools`、`system-prompt`、`agent`、`session` 都在锚点内可解析的完整锚点；解析禁止回退到仓库根 `node_modules`。这是本机私有证据，不是逐版本兼容声明。
+- 本轮只读使用 `/opt/dsh` 的 Core `0.2.3-alpha.4`、Node `v24.22.3`。历史 Alpha 3 锚点是 `.probe/install-root-alpha3`，不是这次运行的宿主。测试解析以真实路径限制在安装根内，不从仓库借包。
 
-### 0.3 本轮运行证据（2026-12-02，0.7.3 工作区）
+### 0.3 历史运行证据（2026-12-02，0.7.3 / 协议 v3）
 
 Node **v24.19.0**（单测与组合均在本机 Node 下运行）。未安装、未重启、未访问在线 GUI、未跑真实 provider。
 
@@ -162,18 +162,18 @@ Node **v24.21.0**（DSH NEXT 运行时自带）。`DSH_INSTALL_ROOT` 指向从 D
 
 | 面 | 当前实现与证据边界 |
 |---|---|
-| 四入口、目录、分类、词法搜索、版本与预算 | 已实现，有单测与组合回归；检索指标尚未达成可发布评分 |
-| native 披露、guard、admission 恢复 | 真实 Loader/mock provider 组合通过，范围见 0.2 |
-| 状态一致性 | 混批卸载原子性、晚 seed 撤销墓碑、关闭排空、同 id 恢复与步骤快照有回归 |
+| 三入口、目录、分类、词法搜索、版本与预算 | 有单测与组合回归；模型无撤销动作。无可发布的检索评分 |
+| native 披露、guard、admission 恢复 | 真实 Loader / mock provider 验证合法下一步调用、撤权、换版、恢复与隔离 |
+| 状态一致性 | 旧 action 无副作用；宿主撤权后保留晚 seed 撤销墓碑、关闭排空、同 id 恢复与步骤快照验证 |
 | 旧 epoch/journal/projection | 已移除；对应配置键也已从 Config 与设置页删除（不再是保留的兼容字段） |
 | 设置页 | VM/配置面通过；四项渲染用例缺依赖跳过，当前 GUI 未验收 |
 | PTC | SDK 掩码同源测试通过；真实 worker/transport 未覆盖 |
 | 性能、真实 wire、自然语言搜索指标 | 本轮仅有掩码事件/引用计数；无 token、TTFT 或搜索评分 |
 | npm / GitHub Release / STORE / Profile | 相互独立，需核对各自实际状态；不从源码版本推断 |
 
-## 2. 已有回归保护的关键链路（0.7.3）
+## 2. 已有回归保护的关键链路
 
-- 单元覆盖 domain/client 与 adapter 接缝；新增 [存储耐久性](<../tests/unit/admission-durability.test.mjs>)、[卸载原子性](<../tests/unit/unload-atomicity.test.mjs>) 与 [掩码回收](<../tests/unit/mask.test.mjs>)。
+- 单元覆盖 domain/client、[存储耐久性](<../tests/unit/admission-durability.test.mjs>)与[掩码回收](<../tests/unit/mask.test.mjs>)。宿主侧另有[旧调用拒绝、会话恢复与跨会话隔离](<../tests/composition/gate-adapter-lifecycle.test.mjs>)。
 - 组合使用真实 Loader + mock provider + 测试自有临时存储，含 settings、lifecycle、resume、isolation、PTC SDK、in-history 及 [rc.1 优化边界](<../tests/composition/gate-rc1-optimization.test.mjs>)。
 - 测试覆盖不等于真实 provider、在线 GUI 或全版本验收。
 
@@ -189,7 +189,7 @@ Node **v24.21.0**（DSH NEXT 运行时自带）。`DSH_INSTALL_ROOT` 指向从 D
 
 | 行为 | 当前约束 |
 |---|---|
-| 静默 LRU 淘汰 | 不提供；模型可显式 tool_unload，超限拒绝新增 |
+| 静默淘汰或模型主动撤回 | 均不提供；活动限额用满后拒绝新增。另开独立会话或调整部署限额，不能靠压缩腾位 |
 | 同名定义无重新加载直接继承准入 | 不提供；换版失效，须重新 load |
 | 同 session 多活动 agent 并发 | 不声明支持，不能仅靠最近 header 建立无歧义归属 |
 | 全量 shadow 来源认证 | 宿主只提供胜出视图，不能补造 provider 身份 |
