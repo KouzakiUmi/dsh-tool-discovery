@@ -62,7 +62,7 @@ export function mintOpaqueId(random, prefix, byteLength = 16) {
 }
 
 /**
- * 单会话 FIFO 互斥锁:load/unload 串行,list/search 不受影响。
+ * 单会话 FIFO 互斥锁：load 串行，list/search 不受影响。
  */
 export function createMutex() {
   /** @type {Promise<void>} */

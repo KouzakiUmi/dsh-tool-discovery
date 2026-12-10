@@ -60,10 +60,8 @@ export function createEntryDefinitions(deps) {
   const shared = (key) => d('entry', 'tool_list', key);
 
   const runLoad = async (engine, scope, args, runtime) => {
-    const { response, admitted } = await engine.handleLoad(args, scope);
-    if (response.ok === true && Array.isArray(admitted) && admitted.length > 0 && runtime) {
-      deps.commitAdmissions(runtime, admitted);
-    }
+    const commit = runtime ? (rows) => deps.commitAdmissions(runtime, rows) : undefined;
+    const { response } = await engine.handleLoad(args, scope, commit);
     return response;
   };
 

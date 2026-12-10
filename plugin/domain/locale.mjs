@@ -432,7 +432,7 @@ export function createText (locale) {
 // 并行的另一条调用、另一 Loader 的热改都不会改变本次回执的错误文案或字节度量。
 const requestText = new AsyncLocalStorage()
 let defaultText = createText(DEFAULT_LOCALE)
-const currentText = () => requestText.getStore() ?? defaultText
+export const currentDomainText = () => requestText.getStore() ?? defaultText
 
 /** 只供内核划定调用边界，不安装长期句柄、不改变进程默认语言。 */
 export function withDomainText (text, fn, ...args) {
@@ -446,7 +446,7 @@ export function setDomainLocale (locale) {
 
 /** 纯函数模块、公用错误与成功回执、完整外壳的预算度量都通过同一语言上下文。 */
 export const domainText = {
-  get locale () { return currentText().locale },
-  t: (path) => currentText().t(path),
-  format: (path, vars) => currentText().format(path, vars),
+  get locale () { return currentDomainText().locale },
+  t: (path) => currentDomainText().t(path),
+  format: (path, vars) => currentDomainText().format(path, vars),
 }

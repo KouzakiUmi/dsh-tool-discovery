@@ -28,7 +28,7 @@ import {
   validateListRequest, validateSearchRequest, validateLoadRequest,
   okEnvelope, errorEnvelope,
 } from './protocol.mjs';
-import { createText, domainText as text, withDomainText } from './locale.mjs';
+import { createText, currentDomainText, domainText as text, withDomainText } from './locale.mjs';
 import { createState, invalidateTool } from './state.mjs';
 
 const MAX_SUMMARY_CODE_POINTS = 96;
@@ -41,8 +41,8 @@ export function createDiscoveryEngine(config) {
   // 独立调用可显式固定语言；宿主传入当前激活自己的文案读取器，不能把别的 Loader
   // 或已有会话绑到同一份全局快照。无显式配置的 domain 调用仍跟随 setDomainLocale。
   const pinned = config?.locale === undefined || config.locale === AUTO_LOCALE ? null : createText(config.locale);
-  const getText = pinned ? () => pinned : typeof config?.getText === 'function' ? config.getText : null;
-  return getText ? withDomainText(getText(), buildDiscoveryEngine, config, getText) : buildDiscoveryEngine(config);
+  const getText = pinned ? () => pinned : typeof config?.getText === 'function' ? config.getText : currentDomainText;
+  return withDomainText(getText(), buildDiscoveryEngine, config, getText);
 }
 
 function buildDiscoveryEngine(config, getText) {
@@ -314,11 +314,15 @@ function buildDiscoveryEngine(config, getText) {
 
     // ---- tool_load ----------------------------------------------------
     /**
-     * 校验 → 预算 → 代次复核 → **立即提交** selected。
+     * 校验 → 预算 → 代次复核 → 同步提交 selected 及可选的宿主准入。
+     * @param {unknown} raw
+     * @param {{sessionId:string,actorId:string}} scope
+     * @param {(rows:any[])=>void} [commit] 同步提交钩子；适配器不在回执 Promise 返回后再写权限。
      * @returns {{response:object, admitted:Array<{toolId:string,name:string,revision:string,schemaDigest:string}>|null}}
-     *   admitted 非 null 时 adapter 必须把它写进 admission store 并更新掩码。
+     *   admitted 是本次新选择的行；已执行同步提交时不得从回执再提交一次。
      */
-    async handleLoad(raw, scope) {
+    async handleLoad(raw, scope, commit) {
+      const limits = budgets; // 配置属于这次调用；锁内的资格、已选集合必须读最新值。
       const queuedLock = lockFor(scope.sessionId);
       return queuedLock.run(() => {
         try {
@@ -329,8 +333,8 @@ function buildDiscoveryEngine(config, getText) {
             throw new DomainError('STATE_NOT_READY');
           }
           const st = requireState(scope);
-          const req = validateLoadRequest(raw, budgets);
-          return api.handleLoadLocked(req, st, scope, raw);
+          const req = validateLoadRequest(raw, limits);
+          return api.handleLoadLocked(req, st, scope, raw, limits, commit);
         } catch (e) {
           return { response: failEnvelope('tool_load', 'load', e), admitted: null };
         }
@@ -341,7 +345,7 @@ function buildDiscoveryEngine(config, getText) {
      * 事务实现（锁内同步）。
      * @returns {{response:object, admitted:Array}|{response:object, admitted:null}}
      */
-    handleLoadLocked(req, st, scope, raw) {
+    handleLoadLocked(req, st, scope, _raw, limits = budgets, commit) {
       /** @type {Array<{entry:any, source:'candidate'|'name'}>} */
       const resolved = [];
       /** @type {Map<string,string>} toolId → revision */
@@ -392,15 +396,15 @@ function buildDiscoveryEngine(config, getText) {
       }));
 
       // 未设活跃限额时无需为每次 load 扫描整份已选集合；纯重复加载也不占新配额。
-      if (budgets.maxActiveTools !== null || budgets.maxActiveSchemaBytes !== null) {
+      if (limits.maxActiveTools !== null || limits.maxActiveSchemaBytes !== null) {
         const fresh = resolved.filter(({ entry }) => !alwaysNames.has(entry.name)
           && st.selected.get(entry.toolId)?.revision !== entry.revision);
-        if (fresh.length > 0) assertActiveBudget(fresh.map(({ entry }) => entry), activeFootprint(st), budgets);
+        if (fresh.length > 0) assertActiveBudget(fresh.map(({ entry }) => entry), activeFootprint(st), limits);
       }
 
       const skills = resolved.filter(({ entry }) => st.selected.get(entry.toolId)?.revision !== entry.revision)
         .map(({ entry }) => projectSkill(entry));
-      if (budgets.maxSkillBytesPerLoad !== null) assertSkillBudget(skills, budgets.maxSkillBytesPerLoad);
+      if (limits.maxSkillBytesPerLoad !== null) assertSkillBudget(skills, limits.maxSkillBytesPerLoad);
 
       if (eligibilityGeneration !== genAtStart) {
         throw new DomainError('SELECTION_CHANGED');
@@ -421,6 +425,7 @@ function buildDiscoveryEngine(config, getText) {
       const selectionSource = /** @type {'candidate'|'name'} */ (req.candidates !== undefined ? 'candidate' : 'name');
       /** @type {Array<{toolId:string,name:string,revision:string,schemaDigest:string}>} */
       const admitted = [];
+      const replaced = new Map();
       const resident = [];
       for (const snap of snapshot) {
         const entry = /** @type {any} */ (rechecked.get(snap.toolId));
@@ -430,6 +435,9 @@ function buildDiscoveryEngine(config, getText) {
         }
         const prev = st.selected.get(snap.toolId);
         if (prev && prev.revision === snap.revision) continue;
+        if (commit && (prev || st.invalidated.has(snap.toolId))) {
+          replaced.set(snap.toolId, { prev, diagnostic: st.invalidated.get(snap.toolId) });
+        }
         st.selected.set(snap.toolId, {
           toolId: snap.toolId,
           name: entry.name,
@@ -443,6 +451,18 @@ function buildDiscoveryEngine(config, getText) {
         admitted.push({ toolId: snap.toolId, name: entry.name, revision: snap.revision, schemaDigest: snap.schemaDigest });
       }
 
+      // 可选的同步宿主提交与 selected 同处一个临界区；已返回的 Promise 不是授权凭据。
+      if (commit && admitted.length > 0) {
+        try { commit(admitted); } catch (error) {
+          for (const row of admitted) {
+            if (st.selected.get(row.toolId)?.revision !== row.revision) continue;
+            const old = replaced.get(row.toolId);
+            if (old?.prev) st.selected.set(row.toolId, old.prev); else st.selected.delete(row.toolId);
+            if (old?.diagnostic) st.invalidated.set(row.toolId, old.diagnostic);
+          }
+          throw error;
+        }
+      }
       const response = okEnvelope('tool_load', 'load', {
         loaded: admitted.map((a) => a.name),
         ...(resident.length > 0 ? { alreadyResident: resident } : {}),
@@ -454,7 +474,7 @@ function buildDiscoveryEngine(config, getText) {
     },
 
     /**
-     * resume 种子：按名字+schemaDigest 回填 selected。
+     * resume 种子：按名字、toolId 和 schemaDigest 回填 selected。
      * @param {any} scope
      * @param {Array<{name:string,toolId:string,schemaDigest:string,at:number}>} rows
      * @returns {{seeded:string[], dropped:string[]}}
@@ -465,7 +485,7 @@ function buildDiscoveryEngine(config, getText) {
       const dropped = [];
       for (const row of rows ?? []) {
         const entry = resolveByName(catalog, row.name);
-        if (!entry || entry.schemaDigest !== row.schemaDigest) {
+        if (!entry || entry.toolId !== row.toolId || entry.schemaDigest !== row.schemaDigest) {
           dropped.push(row.name);
           continue;
         }
@@ -486,7 +506,7 @@ function buildDiscoveryEngine(config, getText) {
     /**
      * 运行中热改预算（volatile 配置，设置页保存不重挂载插件）。
      * 只更新按次判定用的值；candidateTtlMs/listCursorTtlMs 已在 store 构造时固定，
-     * 改 TTL 仍需重载（它们不在这条热改路径上）。
+     * 新 TTL 由新建运行时采用，不要求重新装载插件。
      * @param {any} next
      */
     setBudgets(next) {
@@ -599,7 +619,6 @@ function buildDiscoveryEngine(config, getText) {
       locks.clear();
     },
   };
-  if (!getText) return api;
   // 只在公开调用边界捕获语言；锁内转调 api.handleLoadLocked 时沿用同一快照。
   return Object.fromEntries(Object.entries(api).map(([name, method]) =>
     [name, (...args) => withDomainText(getText(), method, ...args)]));

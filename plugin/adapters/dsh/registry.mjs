@@ -210,7 +210,7 @@ export function createRegistryAdapter(deps) {
 
   /**
    * 当前 scope 的可见集合 → CatalogBindingDTO[]。
-   * 入口与可信 framework 保留项不进目录（它们不可 load/unload）。
+   * 入口与可信 framework 保留项不进目录（不属于按需加载项）。
    * 每个绑定带**自己的**绑定代次（见文件头「绑定代次」段）。
    * @param {any} scope agent 或 undefined（global）
    * @param {any} [viewOverride] 目录要用不受本插件掩码影响的可见面时显式传入

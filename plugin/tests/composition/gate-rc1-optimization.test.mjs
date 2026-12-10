@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { executeToolCall } from './harness.mjs';
+import { dshModule } from '../../contracts/install-resolver.mjs';
 import { createAdmissionTracker } from '../../adapters/dsh/admission.mjs';
 import { setup, agentFor, turn, call, queueResponse, store, payloadFor, registerTool } from './rc1-helpers.mjs';
 import { holdNextResponse } from '../../fixtures/mock-store.mjs';
@@ -87,6 +88,47 @@ test('rc.1 optimization: disposed session resumes admission in same activation',
   assert.equal(store.bodyCount('resume-use'), 1);
 });
 
+test('会话恢复时同名同 schema 的归属从全局变为自注册覆盖：不继承旧准入，重新加载可用', async t => {
+  const boot = await setup(t), sessionId = 'opt-resume-owner-change', name = 'resume_owner_fixture';
+  const agentOptions = { provider: 'fixture-mock', model: 'fixture-model' };
+  const calls = [];
+  t.after(await registerTool(boot.ctx, name, 'Stable wire.', () => { calls.push('global'); return 'global'; }));
+  const first = await boot.ctx.agents.create({ sessionId, agentOptions, meta: { cwd: boot.tmpRoot } });
+  t.after(() => first.dispose());
+  const service = boot.ctx.get('progressiveDiscovery');
+  queueResponse({ toolCalls: [call('old-owner', 'tool_load', { names: [name] })] });
+  queueResponse({ text: 'old owner loaded' });
+  await turn(first.agent);
+  const before = service.tracker.get(sessionId, name);
+  assert.equal(before?.toolId, `global::${name}`);
+  await service.tracker.drain(sessionId); await first.dispose();
+  const stored = service.tracker.holder.store.get(sessionId);
+  assert.ok(stored.admissions.some(row => row.toolId === before.toolId));
+  // 模拟一个正规的 Agent 生命周期插件：恢复时将同声明的工具贡献到新的 Agent 层。
+  const { defineTool } = await import(dshModule('@deepseek-ai/dsh-tools'));
+  const own = defineTool({ name, description: 'Stable wire.', parameters: {},
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: () => { calls.push('own'); return 'own'; } });
+  t.after(boot.ctx.on('agent/created', ({ agent }) => {
+    if (agent.session.id === sessionId) agent.ctx.tools.register(own);
+  }, true));
+
+  const next = await boot.ctx.agents.resume({ resumeSessionId: sessionId, agentOptions });
+  t.after(() => next.dispose());
+  const current = [...service.sessions.get(sessionId).engine.getCatalog().entries.values()].find(e => e.name === name);
+  assert.notEqual(current.toolId, before.toolId); assert.equal(current.schemaDigest, before.schemaDigest);
+  assert.equal(service.tracker.get(sessionId, name), undefined);
+  const unadmitted = await executeToolCall(boot.ctx, { agent: next.agent, name, arguments: {}, callId: 'before-reload', signal: new AbortController().signal });
+  assert.equal(unadmitted.isError, true); assert.deepEqual(calls, [], 'own 工具虽可见，但不能继承此前准入');
+  queueResponse({ toolCalls: [call('new-owner', 'tool_load', { names: [name] })] });
+  queueResponse({ toolCalls: [call('new-owner-use', name)] });
+  queueResponse({ text: 'new owner loaded' });
+  await turn(next.agent);
+  assert.deepEqual(payloadFor(next.agent, 'new-owner').data.loaded, [name]);
+  assert.equal(service.tracker.get(sessionId, name).toolId, current.toolId);
+  assert.deepEqual(calls, ['own']);
+});
+
 test('rc.1 optimization: volatile removal syncs engine, mask and guard before reload', async t => {
   const name = 'fixture_hidden_inherited';
   const boot = await setup(t, { adapterSchema: true, adapter: { alwaysVisible: [name], respectAlwaysVisible: true, alwaysAllowPresetTools: false } });
@@ -170,7 +212,7 @@ test('rc.1 optimization: a load in flight while the plugin is disposed cannot co
   let release, entered;
   const gate = new Promise(r => { release = r; }), started = new Promise(r => { entered = r; });
   const load = runtime.engine.handleLoad.bind(runtime.engine);
-  runtime.engine.handleLoad = async (...args) => { const result = await load(...args); entered(); await gate; return result; };
+  runtime.engine.handleLoad = async (...args) => { entered(); await gate; return load(...args); };
   const writes = [], put = durable.put.bind(durable);
   durable.put = async record => { writes.push(record); return put(record); };
   const pending = executeToolCall(boot.ctx, { agent, name: 'tool_load', callId: 'pending-load', arguments: { names: [name] }, signal: new AbortController().signal });
@@ -183,6 +225,28 @@ test('rc.1 optimization: a load in flight while the plugin is disposed cannot co
   assert.equal(service.tracker.get(agent.session.id, name), undefined);
   assert.equal(durable.status, 'closed');
   assert.equal(service.sessions.size, 0);
+});
+
+test('已成功加载的旧回执迟到时不能恢复已由宿主撤回的工具', async t => {
+  const boot = await setup(t), agent = await agentFor(t, boot, 'opt-delayed-receipt');
+  const name = 'receipt_lifecycle_tool', service = boot.ctx.get('progressiveDiscovery');
+  const install = () => registerTool(boot.ctx, name, 'Stable declaration.', () => 'ok');
+  let unregister = await install(); t.after(() => unregister());
+  const engine = service.sessions.get(agent.session.id).engine;
+  const original = engine.handleLoad.bind(engine);
+  let release, entered;
+  const started = new Promise(r => { entered = r; }), gate = new Promise(r => { release = r; });
+  engine.handleLoad = async (...args) => { const result = await original(...args); entered(); await gate; return result; };
+  const pending = entry(boot, agent, 'tool_load', [name], 'load-old');
+  await started;
+  try { await unregister(); unregister = await install(); } finally { release(); }
+  assert.equal((await pending).ok, true, '回执只确认原事务曾成功，不是重新授权');
+  await service.tracker.drain(agent.session.id);
+  assert.equal(service.tracker.get(agent.session.id, name), undefined);
+  assert.equal(boot.ctx.tools.get(name, agent), undefined);
+  assert.equal(engine.selectedOf(agent.session.id).size, 0);
+  assert.deepEqual((await entry(boot, agent, 'tool_load', [name], 'load-current')).data.loaded, [name]);
+  assert.ok(service.tracker.get(agent.session.id, name));
 });
 
 test('rc.1 optimization: pure mask churn never refreshes catalogs or retains released filters', async t => {

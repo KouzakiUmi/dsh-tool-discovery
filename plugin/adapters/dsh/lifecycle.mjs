@@ -250,15 +250,29 @@ export function createLifecycle(deps) {
    * @param {Array<{toolId:string,name:string,revision:string,schemaDigest:string}>} admitted
    */
   function commitAdmissions(runtime, admitted) {
-    if (activation.signal.aborted || runtime.disposedSignal.signal.aborted) return;
+    if (activation.signal.aborted || runtime.disposedSignal.signal.aborted) throw new DomainError('STATE_NOT_READY');
     const sessionId = runtime.scope.sessionId;
+    syncAlwaysNames(runtime);
+    const catalog = runtime.engine.getCatalog();
+    const selected = runtime.engine.selectedOf(sessionId);
+    // 先验证整批，再写任何一行；旧回执不能在同名同 schema 重新注册后变成新授权。
+    for (const row of admitted) {
+      const entry = catalog.entries.get(row.toolId), selection = selected.get(row.toolId);
+      if (!entry || entry.name !== row.name || entry.revision !== row.revision
+        || entry.schemaDigest !== row.schemaDigest || selection?.revision !== row.revision) {
+        throw new DomainError('SELECTION_CHANGED');
+      }
+    }
+    const at = clock.now();
     for (const row of admitted) {
       tracker.admit(sessionId, {
-        name: row.name, toolId: row.toolId, schemaDigest: row.schemaDigest, at: clock.now(),
+        name: row.name, toolId: row.toolId, schemaDigest: row.schemaDigest, at,
       });
     }
-    syncAlwaysNames(runtime);
-    mask.update(runtime.agentScope, admittedNamesOf(sessionId));
+    // 准入已经提交。若宿主此时无法同步披露，保留原掩码和账本，下一次 reconcile 重试。
+    try { mask.update(runtime.agentScope, admittedNamesOf(sessionId)); } catch (error) {
+      log('lifecycle:admission-mask-pending', { sessionId, error: String(error?.message ?? error) });
+    }
   }
 
   /**

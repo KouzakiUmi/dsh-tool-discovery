@@ -233,13 +233,14 @@ test('resume: 定义已换版（digest 不符）或名字消失的行被丢弃�
   assert.equal(engine.getState(SCOPE_A).selected.size, 0);
 });
 
-test('resume: 以当前目录解析结果为准，不信任行里自报的 toolId', async () => {
+test('resume: 同名同 schema 的归属已变时丢弃旧行；显式重载当前绑定才建立选择', async () => {
   const { engine } = await makeEngine();
   const e = entry('t_files_glob');
   const out = engine.seedSelection(SCOPE_A, [{ ...seededRow(e), toolId: 't_forged' }]);
-  assert.deepEqual(out.seeded, ['glob']);
-  assert.equal(engine.getState(SCOPE_A).selected.has(e.toolId), true);
+  assert.deepEqual(out, { seeded: [], dropped: ['glob'] });
+  assert.equal(engine.getState(SCOPE_A).selected.has(e.toolId), false);
   assert.equal(engine.getState(SCOPE_A).selected.has('t_forged'), false);
+  assert.deepEqual((await engine.handleLoad({ names: ['glob'] }, SCOPE_A)).response.data.loaded, ['glob']);
 });
 
 test('resume: schema 变化后 refreshCatalog 先作废旧选择，新 digest 行才能重新种入', async () => {

@@ -78,6 +78,23 @@ test('双语 load、超限、旧 action 拒绝仍保留选择，不把模型引�
   }
 });
 
+test('未指定语言的独立引擎在排队前固定该次语言与限额，不冻结后续调用或共用旧选择', async t => {
+  const previous = domainText.locale;
+  t.after(() => setDomainLocale(previous));
+  setDomainLocale('zh');
+  const { engine } = await makeEngine({ engineConfig: { budgets: { maxLoadBatch: 2, maxActiveTools: 2 } } });
+  const first = engine.handleLoad({ names: ['glob', 'grep'] }, SCOPE_A);
+  const bad = engine.handleLoad({}, SCOPE_A);
+  engine.setBudgets({ maxLoadBatch: 1, maxActiveTools: 1 });
+  setDomainLocale('en');
+  const next = engine.handleLoad({ names: ['glob', 'grep'] }, SCOPE_A);
+  const extra = engine.handleLoad({ names: ['web_fetch'] }, SCOPE_A);
+  assert.deepEqual((await first).response.data.loaded, ['glob', 'grep']);
+  assert.equal((await bad).response.error.message, createText('zh').t(['detail', 'loadNeedsOne']));
+  assert.equal((await next).response.error.message, createText('en').t(['detail', 'namesOverBatch']));
+  assert.equal((await extra).response.error.code, 'BUDGET_EXCEEDED', '后到事务读取最新已选集合');
+});
+
 test('仅有三个入口，未知 resolve 异常只返回本激活的通用文案，不泄漏原始异常', async () => {
   for (const locale of ['zh', 'en']) {
     const text = createText(locale);
