@@ -20,7 +20,7 @@
 | 资格 | [registry](<../adapters/dsh/registry.mjs>)、[restriction-view](<../adapters/dsh/restriction-view.mjs>) | scope 原生可见性（忽略本插件掩码）与绑定代次；目录建于**无掩码视图** |
 | 掩码 | [mask](<../adapters/dsh/mask.mjs>) | 每 agent 一个 `restrict({allow})`；allow = 三入口 ∪ `frameworkRetained` ∪ alwaysVisible ∪ admitted，经 `restrictableNames` 过滤；换掩码先装新再解除旧 |
 | 准入 | [admission](<../adapters/dsh/admission.mjs>) | admission 权威存储：内存 Map + `storageDomain` 持久快照（best-effort，缺席退化纯内存） |
-| 生命周期 | [lifecycle](<../adapters/dsh/lifecycle.mjs>) | per-session/agent runtime，`runtimeFor` 在 `agent/created` 内同步建立、`commitAdmissions`/`revokeAdmissions`、resume 对齐持久行 |
+| 生命周期 | [lifecycle](<../adapters/dsh/lifecycle.mjs>) | 创建会话 runtime、提交加载、清除已失效的宿主绑定；resume 对齐持久行 |
 | 执行门禁 | [guard](<../adapters/dsh/guard.mjs>) | `tools.guard` 同步只增拒绝：admitted + 当前目录 digest 一致才放行；目录内未准入拒；`gateOwnScopeTools` 兜 own-scope；入口名被同名覆盖即拒 |
 | 变更通知 | [registry-change](<../adapters/dsh/registry-change.mjs>) | 忽略自有掩码引起的注册表指纹变化，第三方注册经 microtask 对齐 |
 | 设置 | [config](<../adapters/dsh/config.mjs>)、[inventory](<../adapters/dsh/tool-inventory.mjs>)、[client](<../client/client.js>) | 配置与全局登记辅助目录，和会话执行目录分开 |
@@ -46,7 +46,7 @@ tool_load：解析当前绑定 → 配额 → 写 selected + admit（同一事�
 
 ## 4. 准入与持久化
 
-- admission 是单一事实源：`selected`（domain）与 admitted（adapter tracker）由 `commitAdmissions`/`revokeAdmissions` 在同一生命周期提交，掩码 allow-list 即时重算。
+- `commitAdmissions` 提交加载，目录刷新负责清理失效选择并同步 tracker、掩码。没有独立的按名字撤销接口。
 - `storageDomain` 缺席/失败 → admission 退化纯内存（不阻塞，仅不跨重启保留）；可用时 per-session 一行 `{name, toolId, schemaDigest}`。
 - resume 按持久行与当前目录对齐：同 toolId + 同 schemaDigest 才恢复准入，缺失/变更丢弃；own-only 恢复不依赖会话历史回放（无 `sessionQuery`）。
 - 换版（schemaDigest 变）与撤权（binding 消失）走 `refreshCatalog`：`invalidated` 记入 state，admission 同步撤销，下步起不可执行。

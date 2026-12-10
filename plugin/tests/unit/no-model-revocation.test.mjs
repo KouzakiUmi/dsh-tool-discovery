@@ -1,4 +1,4 @@
-// 旧请求只能得到拒绝；不能把 names、候选 ref 或 toolIds 解释成另一种选择操作。
+// 已移除的模型动作只能得到拒绝；不能把 names、候选 ref 或 toolIds 解释成另一种选择操作。
 // 比较真实 state 视图（含诊断、数量及字节占用）；不模拟 adapter 的准入事务。
 import test from 'node:test';
 import assert from 'node:assert/strict';

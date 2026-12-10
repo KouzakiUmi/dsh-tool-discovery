@@ -1,5 +1,7 @@
 # rc.1 组合测试迁移
 
+这是协议 v3 迁往 rc.1 时的记录；以下“四入口”与“公开 unload”只描述当时的测试。当前 v4 模型只有三个入口，宿主撤权与恢复的验收见[当前契约](<../../docs/00-current-contract.md>)。
+
 ## 基线
 
 在只读 rc.1 解包安装树上运行 `npm run test:composition`：102 tests，13 pass，89 fail，0 skipped。失败包含引用已删除 journal 的导入错误、旧 epoch/canonical/projection 断言，以及产品激活错误。

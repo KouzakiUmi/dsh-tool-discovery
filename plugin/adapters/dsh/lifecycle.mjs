@@ -262,19 +262,6 @@ export function createLifecycle(deps) {
   }
 
   /**
-   * 宿主目录失效 → 撤 admission + 重掩码；不注册成模型可调用的操作。
-   * @param {any} runtime
-   * @param {string[]} names
-   */
-  function revokeAdmissions(runtime, names) {
-    const sessionId = runtime.scope.sessionId;
-    for (const name of names) tracker.revoke(sessionId, name);
-    if (activation.signal.aborted || runtime.disposedSignal.signal.aborted) return;
-    syncAlwaysNames(runtime);
-    mask.update(runtime.agentScope, admittedNamesOf(sessionId));
-  }
-
-  /**
    * 把 volatile 配置的当前值推给该会话的 engine。
    *
    * `budgets` / `tolerantLoadProtected` / `categoryConfig` 在 Config 里是 volatile
@@ -316,14 +303,12 @@ export function createLifecycle(deps) {
     for (const toolId of diff.removed) {
       names.push(...runtime.engine.invalidate(toolId, 'tool-removed'));
     }
-    if (names.length > 0) {
-      revokeAdmissions(runtime, [...new Set(names)]);
-    } else {
-      // 目录没变但 admitted/常驻名字集可能因 store 读回或配置热改不同步：
-      // 重掩码幂等且便宜。
-      syncAlwaysNames(runtime);
-      mask.update(runtime.agentScope, admittedNamesOf(runtime.scope.sessionId));
-    }
+    // 只有宿主目录失效才撤销；不存在按名称撤销的独立生命周期入口。
+    const sessionId = runtime.scope.sessionId;
+    for (const name of new Set(names)) tracker.revoke(sessionId, name);
+    if (activation.signal.aborted || runtime.disposedSignal.signal.aborted) return;
+    syncAlwaysNames(runtime);
+    mask.update(runtime.agentScope, admittedNamesOf(sessionId));
     log('lifecycle:registry-refreshed', {
       sessionId: runtime.scope.sessionId,
       eligibilityGeneration: outcome.eligibilityGeneration,
@@ -448,7 +433,6 @@ export function createLifecycle(deps) {
      * tool_load 的 adapter 侧提交点：engine 给出 admitted 列表后调用。
      */
     commitAdmissions,
-    revokeAdmissions,
 
     /** agent/pre-step 等时机对单会话重掩码（同步常驻名单再换掩码）。 */
     reconcileMask(sessionId) {
