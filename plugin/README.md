@@ -38,15 +38,14 @@ The same explicit two-file exclusion used by CI is reproducible in Bash:
 files=()
 for file in plugin/tests/unit/*.test.mjs; do
   case "$file" in
-    */client.test.mjs|*/settings.test.mjs) ;;
+    */client-render.test.mjs|*/settings.test.mjs) ;;
     *) files+=("$file");;
   esac
 done
 node --test "${files[@]}"
 ```
 
-`client.test.mjs` resolves React and `settings.test.mjs` resolves schemastery from an installed DSH at import time.
-They cannot load on a Node-only checkout. The other unit files use published fixtures, including
+`client.test.mjs` loads the packaged browser factory directly to test its pure logic and is part of this subset. `client-render.test.mjs` requires real React and a reconciler; `settings.test.mjs` checks the real host schema. Neither host-bound file counts as passing here. The other unit files use published fixtures, including
 [the synthetic protocol catalog](<quality/fixtures/catalog.invented.json>), not the private quality labels.
 Do not call the portable subset a successful full `npm test`.
 

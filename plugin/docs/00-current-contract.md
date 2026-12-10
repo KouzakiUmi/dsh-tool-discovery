@@ -90,9 +90,9 @@
 | 三个入口名被其它定义覆盖 | 拒绝（fail-closed） |
 | `frameworkRetained` / alwaysVisible 名单 | 放行（宿主链负责） |
 | `respectAlwaysVisible=true` 之外的宿主原生可见 | 核心名单自证吸收后放行 |
-| 目录内名字未 admitted | 拒绝 not-admitted |
-| admitted 但当前目录条目 name/schemaDigest 已变 | 拒绝 definition-changed，须重新 load |
-| 目录外且 non-restrictable（own-scope）名字 | `gateOwnScopeTools=true` 且名字在目录/可遮时要求 admission；否则放行 |
+| 受控工具未 admitted | 父级或全局工具拒绝；agent 自注册且不可遮时仅在开关开启、名字在目录内时拒绝 |
+| 已准入但绑定不再匹配 | 拒绝 definition-changed，须重新 load；即使已准备好调用、名称和参数未变，也不信任被替换的实例 |
+| 目录外且不可遮的自注册名字 | 目录存在时交给宿主；若运行时异常、无法判断目录，则拦截而不是推定安全 |
 | 停用场景（绑定 preset 在 `disabledPresets` 里） | 三个入口一律拒绝；其余名字不做任何准入判定 |
 
 披露不是执行许可：每次调用仍走宿主原生的审批、沙箱与权限链。
@@ -104,7 +104,7 @@
 - durable admission 行按 `{name, toolId, schemaDigest}` 与当前目录对齐：digest 不符或名字不在目录 → 该行丢弃，session 以更少 admitted 起步。
 - `in-history` 模型路由可能继续发送已撤工具的历史 schema，但撤权/换版后执行拒绝。
 - 存储为 `progressive_tools_admissions` 域中按 sessionId 的完整快照；撤空使用 rc.1 `table.delete()`，同进程 resume 按会话重新读取，不扫描全部历史。open 和快照写失败各有一次有界重试。
-- 排队写入等待 open、与晚 seed 合并本地修改和撤销墓碑。卸载先禁止新操作与新增准入，等待已开始入口的提交续体（尤其撤权），再冻结 tracker、排空已有写链并关闭域。卸载竞态中的 load 回执不会建立新准入。持续存储错误只保留本进程内存事实并记录诊断，不能承诺跨重启撤权已落盘。
+- 排队写入等待 open，与晚 seed 合并本地修改和撤销墓碑。停用插件时，先拒绝新操作与新增准入，待飞行中的入口返回，再冻结 tracker、排空已有写入并关闭存储。销毁期间迟到的加载成功回执不能恢复准入。持续存储错误只保留本进程内存事实，不能承诺跨重启撤权已落盘。
 
 ## 6. 配置兼容
 

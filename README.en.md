@@ -251,8 +251,9 @@ is laid out as an at-a-glance home rather than a bare form:
   execution permission in every session.
 - **Advanced** — interface language, JSON editors for `disabledPresets`, `budgets` and
   `categoryConfig`, and `frameworkRetained` shown read-only (its real value is published by the
-  server through the volatile node's meta channel). Saving any editable field does not remount the
-  plugin; running sessions pick the change up on the next request.
+  server through the volatile node's meta channel). Saving does not remount the plugin. Most
+  changes apply on subsequent requests; reference/cursor TTLs and the own-scope admission switch
+  are captured when a new session runtime is built.
 
 Every switch and field:
 
@@ -347,10 +348,9 @@ npm run test:all                  # both, in order
 npm run check                     # package identity + docs consistency (needs only Node)
 ```
 
-Most of the unit suite needs nothing but Node. Two files —
-`plugin/tests/unit/client.test.mjs` and `plugin/tests/unit/settings.test.mjs` — are
-host-bound: they import React and `@deepseek-ai/schemastery` at module top level out of an
-installed DSH, resolved through `plugin/contracts/install-resolver.mjs`. The resolver first
+Most unit tests need only Node, including pure logic from the actual packaged client factory.
+`plugin/tests/unit/client-render.test.mjs` requires real React and a reconciler;
+`plugin/tests/unit/settings.test.mjs` requires the host's `@deepseek-ai/schemastery`. The resolver first
 honors `DSH_INSTALL_ROOT`; when unset, it picks the highest-versioned complete
 `.probe/install-root-*` unpacked anchor.
 
@@ -381,7 +381,7 @@ stands.
 
 ## Get the source
 
-The source version on this branch is **`0.7.3`**. npm publication and provenance must be checked in
+The manifest still reads **`0.7.3`**; the protocol v4 changes in this working tree are unreleased and are not part of the existing package of that version. Check npm publication and provenance in
 [the registry](https://www.npmjs.com/package/dsh-tool-discovery); a GitHub build release alone does
 not establish npm availability. Which version a download carries is decided by its tarball manifest,
 not by assuming that `main`, the release name and this document always agree.

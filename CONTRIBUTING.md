@@ -31,10 +31,10 @@ name the reason — do not quote a number from a previous run.
 From a clean checkout, with Node `^22.19.0 || >=24.0.0`:
 
 ```sh
-npm test                    # all unit files; client/settings require resolvable host peers
+npm test                    # all units; client rendering and schema wiring require host peers
 npm run test:composition    # real-Loader gates; needs an installed DSH Core
 npm run check               # package identity + docs consistency; needs only Node
-npm run check:quality       # exit 1 is expected on the known H037/H044 mislabelled samples
+npm run check:quality       # private frozen inputs required; see the actual diagnostic
 ```
 
 Counts are not written down here on purpose; they drift. Quote the actual output you got.

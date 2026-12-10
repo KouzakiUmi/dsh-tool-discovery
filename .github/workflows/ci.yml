@@ -45,22 +45,13 @@ jobs:
         # can exhaust the hosted runner's process budget. Serial is slower but
         # deterministic, and the glob is expanded by the runner either way.
         #
-        # Host-bound exclusion — exactly these two files, named literally. No
-        # glob, no broad skip, no fake hook, no mock, no SDK install:
-        #   plugin/tests/unit/client.test.mjs
-        #   plugin/tests/unit/settings.test.mjs
-        # Both resolve `react` and `@deepseek-ai/schemastery` at module top
-        # level through plugin/contracts/install-resolver.mjs, i.e. out of a real
-        # installed DSH SDK. A GitHub-hosted Ubuntu runner has no such
-        # installation, so they cannot even load there. Their assertions are
-        # unchanged and they still run in the source default `npm test`, which
-        # executes every file in this directory including both of these —
-        # verified green locally against a real DSH installation at the default
-        # install root, together with the real-Loader composition suites.
+        # Only rendering (real React + reconciler) and schema wiring (real
+        # schemastery) need installed host peers. client.test.mjs exercises the
+        # packaged browser factory without rendering; it belongs in portable CI.
         run: |
           set -euo pipefail
           host_bound=(
-            plugin/tests/unit/client.test.mjs
+            plugin/tests/unit/client-render.test.mjs
             plugin/tests/unit/settings.test.mjs
           )
           total_pass=0
@@ -75,12 +66,8 @@ jobs:
               skipped=$((skipped + 1))
               echo "::group::$f"
               echo "SKIPPED (host-bound): $f"
-              echo "reason: imports react + @deepseek-ai/schemastery at module top"
-              echo "       level, resolved from an installed DSH via"
-              echo "       plugin/contracts/install-resolver.mjs; a hosted runner"
-              echo "       has no DSH installation."
-              echo "coverage: assertions unchanged; still executed by npm test at"
-              echo "       the source root against a real SDK, not by this job."
+              echo "reason: requires an installed host for rendering or schema wiring."
+              echo "coverage: still required by the full npm test; not tested by this job."
               echo "::endgroup::"
               continue
             fi

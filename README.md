@@ -211,7 +211,7 @@ preset（更老宿主或没有 preset 服务）时按正常流程处理，不会
   勾选切换与**恢复 DSH 默认**，勾选只写根级 `alwaysVisible`。完整目录中缺少名字时标注为**未在
   应用全局目录登记**，不断言调用失败；宿主 SDK 无法提供完整目录时，未列出的名字标注为**全局登记
   状态尚未确认**。全局已登记不保证每个会话都具备执行权限。
-- **高级**——界面语言、`disabledPresets`、`budgets` 与 `categoryConfig` 的 JSON 编辑器，`frameworkRetained` 只读展示（其真实值由服务端经 volatile 节点的 meta 通道下发）。这些可编辑字段保存后**不重挂载插件**，对运行中的会话在下一个请求生效。
+- **高级**——界面语言及 `disabledPresets`、`budgets`、`categoryConfig` 编辑器；`frameworkRetained` 只读。保存不必重挂载插件。大多数值在后续请求生效；两个引用寿命（TTL）和自注册工具的准入开关由新建的会话运行时采用。
 
 每个开关与字段：
 
@@ -297,9 +297,7 @@ npm run test:all                  # 依次运行以上两者
 npm run check                     # 包身份 + 文档一致性检查（只需 Node）
 ```
 
-单测大部分只需要 Node。其中两个文件依赖宿主：`plugin/tests/unit/client.test.mjs` 与
-`plugin/tests/unit/settings.test.mjs` 在模块顶层就通过 `plugin/contracts/install-resolver.mjs`
-从已安装的 DSH 里取 React 与 `@deepseek-ai/schemastery`。要在装有该 DSH 的机器上跑完整套件；
+单测大部分只需要 Node，包括直接加载实际浏览器模块的客户端逻辑测试。其中两个文件依赖宿主：`plugin/tests/unit/client-render.test.mjs` 需要真实 React 与协调器，`plugin/tests/unit/settings.test.mjs` 需要宿主的 `@deepseek-ai/schemastery`。要在具备这些包的机器上跑完整套件；
 解析器优先读取 `DSH_INSTALL_ROOT`，未设置时自动选择 `.probe/install-root-*` 中 Core 版本最高的完整解包锚点。
 
 因此 CI 的便携单测作业只跑除这两个文件以外的全部用例，并明确把这两个文件按宿主依赖跳过
@@ -323,7 +321,7 @@ DSH profile；但会在被 Git 忽略的 `plugin/fixtures/tmp/` 下创建临时�
 
 ## 获取源码
 
-本分支的源码版本为 **`0.7.3`**。npm 是否已发布及其 provenance 应以
+此工作树的包清单仍写 **`0.7.3`**，但协议 v4 的改动未发布，也不在既有的同版本包内。正式版本及其 provenance 应以
 [registry](https://www.npmjs.com/package/dsh-tool-discovery) 为准，GitHub 构建版存在本身不证明 npm 已发布。
 某次下载究竟带哪个版本，以 tarball 内清单为准，不假设 `main`、Release 名与本文始终一致。
 

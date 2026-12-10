@@ -67,6 +67,6 @@ tool_load：解析当前绑定 → 配额 → 写 selected + admit（同一事�
 
 ## 7. 测试与证据面
 
-- `npm test`：domain + client 逻辑与文案（`client.test`/`settings.test` 需 `DSH_INSTALL_ROOT` 真实安装的 React/schemastery）。
+- `npm test`：包括领域、适配器、客户端纯逻辑、实际渲染与配置接线。`client.test` 直接加载发布用的 factory；只有 `client-render.test` 与 `settings.test` 依赖宿主提供的包。
 - `npm run test:composition`：真实公共 Loader + mock provider + 测试自有临时存储；覆盖 adapter 主链、mask 契约、gate、生命周期、resume、terminal、PTC SDK 同源、设置。
 - 历史 epoch/journal/PTC/描述精简套件随旧子系统移除；新断言等价物按准入口径迁移。
