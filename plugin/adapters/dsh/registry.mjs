@@ -317,12 +317,27 @@ export function createRegistryAdapter(deps) {
     return { added, removed, changed };
   }
 
-  function matchesBinding(scope, entry, definition) {
-    if (definition === undefined) return false;
+  function matchesBinding(scope, entry, definition, toolStep) {
+    if (definition == null) return false;
     const scopeKey = scopeKeyOf(scope);
     const saved = bindingState.get(bindingKey(scopeKey, entry.toolId));
-    if (saved?.definition !== definition || bindingGeneration(scopeKey, saved.gen) !== entry.bindingGeneration) return false;
-    try { return saved.digest === digestOfDefinition(definition); } catch { return false; }
+    if (!saved?.definition || bindingGeneration(scopeKey, saved.gen) !== entry.bindingGeneration) return false;
+    try {
+      // An inclusion can replace/withdraw the registration even after call preparation,
+      // without emitting tools/change. Check what this scope still sees, not just the catalog.
+      const source = registeredTool(ctx.tools, entry.name, scope);
+      if (source !== saved.definition || digestOfDefinition(source) !== saved.digest) return false;
+      if (definition === source) return true; // Includes PTC bindings, which are not root entries.
+
+      // Native switch-style environments offer a stable copy of the root entry. Only
+      // consult origin on the exact host-resolved copy; never follow a chain supplied
+      // by a tool. A wrapper changing the executable or the admitted wire is not transparent.
+      return typeof ctx.tools.setEnvironments === 'function'
+        && ctx.tools.get(entry.name, scope) === definition
+        && (toolStep === undefined || (toolStep.agent === scope && toolStep.declares(definition) === true))
+        && definition.origin === source && definition.execute === source.execute
+        && digestOfDefinition(definition) === saved.digest;
+    } catch { return false; }
   }
 
   /** 登记入口名冲突：三个名字任一在 global 或当前 scope 可见面已存在即冲突。 */

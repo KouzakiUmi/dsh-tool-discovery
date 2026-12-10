@@ -21,8 +21,6 @@ import assert from 'node:assert/strict'
 import { createRegistryAdapter, scopeKeyOf } from '../../adapters/dsh/registry.mjs'
 import { makeEngine, loadTools, SCOPE_A } from './helpers.mjs'
 
-const ENTRY_NAMES = ['tool_list', 'tool_search', 'tool_load', 'tool_unload']
-
 function def (name, description = `synthetic description for ${name}`) {
   return {
     name,
@@ -55,7 +53,7 @@ function fakeCtx () {
 }
 
 function makeRegistry (ctx) {
-  return createRegistryAdapter({ ctx, entryNames: ENTRY_NAMES, frameworkRetained: ['final_answer'] })
+  return createRegistryAdapter({ ctx, frameworkRetained: ['final_answer'] })
 }
 
 const genOf = (view, name) => view.bindings.find((b) => b.name === name).bindingGeneration
@@ -278,3 +276,49 @@ test('R10: disposeScope 删除该 scope 的键；retireAbsent 留键语义与其
 function sortedAdded (diff) {
   return [...diff.added].sort()
 }
+
+test('Alpha 4: 只有当前 scope 的宿主投影和步骤声明的同一对象，才能代表登记的原定义', () => {
+  const { ctx, global } = fakeCtx()
+  const scope = { id: 'scope-a' }
+  const other = { id: 'scope-b' }
+  const name = 'scoped_target'
+  const original = { ...def(name), execute: async () => 'first' }
+  const wrapper = { ...original, origin: original, resolveEnvironment: () => undefined }
+  const otherWrapper = { ...wrapper }
+  global.set(name, original)
+  const offers = new Map([[scope, wrapper], [other, otherWrapper]])
+  Object.assign(ctx.tools, {
+    visible: s => ctx.tools.view(s).visible,
+    names: s => ({ known: ctx.tools.view(s).knownNames, restrictable: ctx.tools.view(s).restrictableNames }),
+    registered: ctx.tools.get,
+    get: (n, s) => n === name ? offers.get(s) : undefined,
+    setEnvironments () {},
+  })
+  const registry = makeRegistry(ctx)
+  const [entry] = registry.bindingsFor(scope).bindings
+  const matches = (definition, step) => registry.matchesBinding(scope, entry, definition, step)
+  const stepOf = (declared, agent = scope) => ({ agent, declares: d => d === declared })
+  offers.delete(scope)
+  assert.ok(matches(original, stepOf(def('run_code'))), 'PTC 绑定按原登记核验，并非模型直接声明的入口')
+  offers.set(scope, wrapper)
+  assert.ok(matches(wrapper, stepOf(wrapper)))
+  assert.ok(matches(wrapper), '宿主无模型步骤的调用仍需通过当前 scope 登记和投影核对')
+  assert.equal(matches(otherWrapper, stepOf(otherWrapper)), false, '另一个 scope 的投影不算数')
+  assert.equal(matches(wrapper, stepOf(original)), false, '步骤只声明了原定义，不是这个投影')
+  assert.equal(matches(wrapper, stepOf(wrapper, other)), false, '另一个 scope 的步骤不算数')
+  assert.equal(matches({ ...wrapper }), false, '复制相同 origin、wire 和回调不是宿主登记')
+  const nested = { ...wrapper, origin: otherWrapper }
+  offers.set(scope, nested)
+  assert.equal(matches(nested, stepOf(nested)), false, '不沿不受信定义的 origin 链推导授权')
+
+  for (const changed of [{ ...wrapper, execute: async () => 'other body' }, { ...wrapper, description: 'other wire' }]) {
+    offers.set(scope, changed)
+    assert.equal(matches(changed, stepOf(changed)), false, '替换工具体或 wire 不是透明的 switch 包装')
+  }
+  offers.set(scope, wrapper)
+  original.description = 'changed in place'
+  assert.equal(matches(wrapper, stepOf(wrapper)), false, '旧包装的 wire 不能掩盖原定义的就地变更')
+  original.description = wrapper.description
+  global.delete(name)
+  assert.equal(matches(wrapper, stepOf(wrapper)), false, '缓存的投影不能代替已撤销的登记')
+})

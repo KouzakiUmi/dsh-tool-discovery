@@ -13,12 +13,12 @@
 //     有记录仍按 digest 判定。
 //   * 调用面不区分存在性：对外文案只由 reason 决定，细节只进宿主日志。
 //   * 停用场景（绑定 preset 在 disabledPresets 里）：本插件不增加任何准入拒绝，
-//     只拦四个入口——它们已被掩码移出可见面，猜名调用同样不可派发。
+//     只拦发现入口——它们已被掩码移出可见面，猜名调用同样不可派发。
 import { ENTRY_TOOL_NAMES, CORE_TOOL_NAMES } from '../../domain/index.mjs';
 import { registeredTool, restrictableToolNames, toolView } from './restriction-view.mjs';
 
 /**
- * @param {{ctx:any, lifecycle:any, tracker:any,
+ * @param {{ctx:any, lifecycle:any, registry:any, tracker:any,
  *          frameworkRetained?:readonly string[],
  *          respectAlwaysVisible?:()=>boolean,
  *          isPresetDisabled?:(agent:any)=>boolean,
@@ -69,7 +69,7 @@ export function createGuard(deps) {
     if (typeof name !== 'string' || name.length === 0) return undefined;
     const sessionId = agent.session.id;
 
-    // 停用场景：四个入口一律不可派发（它们已被掩码移出可见面），其余名字不做任何
+    // 停用场景：发现入口一律不可派发（它们已被掩码移出可见面），其余名字不做任何
     // 准入判断——插件在这个 preset 下等于不存在。
     if (isPresetDisabled(agent)) {
       if (!entryNames.has(name)) return undefined;
@@ -138,10 +138,10 @@ export function createGuard(deps) {
       return `tool "${name}" was loaded during this request: wait for the next request`;
     }
     const entry = currentEntry(runtime, admission);
-    // The Alpha 3 pipeline supplies the exact definition selected for this call,
-    // including PTC bindings that are not direct entries of the root registry.
+    // The registry distinguishes a current PTC binding from a native root entry
+    // (which an environment can wrap). Neither replaces the step admission above.
     if (!entry || entry.schemaDigest !== admission.schemaDigest
-      || (typeof ctx.tools.registered === 'function' && !registry.matchesBinding(agent, entry, exec.definition))) {
+      || (typeof ctx.tools.registered === 'function' && !registry.matchesBinding(agent, entry, exec.definition, exec.toolStep))) {
       log('guard:definition-changed', { sessionId, name });
       return denyReasons.definitionChanged(name);
     }
