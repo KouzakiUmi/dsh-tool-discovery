@@ -9,11 +9,8 @@
 //   本包**不含** schema→控件渲染器。本面板之所以自己渲染，是因为需求是
 //   "列出当前真实存在的工具 + 复选框"；这**不**构成对宿主原生字段渲染"不可行"的判断。
 //
-// 为什么不外部 require：ModuleLoader 的 require 是**浏览器 CJS**，只认识注册过的
-//   module id（官方形态见 dsh-client-ui-*：`require("@deepseek-ai/dsh-client-ui-slots")`）。
-//   普通 ESM 相对路径（`./model.mjs`）不是 module id、没有 factory、无构建时拿不到。
-//   故纯逻辑**内联**在本 factory 内，与 plugin/client/model.mjs 同构；
-//   unit/client.test.mjs 在 vm 里跑这个 wrapper（只提供 React），并断言两处一致。
+// 浏览器只从宿主模块表取 React。设置逻辑与界面共用这一个随包发布的 factory；
+// 测试通过 ModuleLoader 注册拿到同一个实现，不需要构建或维护一份测试专用模型。
 //
 // 数据流（单向）：
 //   装配点（唯一接触 ctx 的闭包）→ configForms.describe() 镜像 + configForms.get(entryId)
@@ -28,8 +25,13 @@ window.__ModuleLoader__.load({
     const React = require('react');
     const { createElement: h, useState, useRef, useEffect, useSyncExternalStore, useCallback, useMemo } = React;
 
-    // ---- 纯逻辑（与 plugin/client/model.mjs 同构） ----------------------------
-    const FIXED_ENTRIES = ['tool_list', 'tool_search', 'tool_load', 'tool_unload'];
+    // 固定名单和帮助卡片来自同一张表。
+    const ENTRY_CARDS = [
+      ['tool_list', 'entryListAnswer', 'entryListResult', false],
+      ['tool_search', 'entrySearchAnswer', 'entrySearchResult', false],
+      ['tool_load', 'entryLoadAnswer', 'entryLoadResult', true],
+    ];
+    const FIXED_ENTRIES = Object.freeze(ENTRY_CARDS.map(([name]) => name));
 
     function filterRows (rows, query) {
       if (!Array.isArray(rows)) return [];
@@ -50,6 +52,11 @@ window.__ModuleLoader__.load({
       if (a.size !== b.size) return false;
       for (const name of a) if (!b.has(name)) return false;
       return true;
+    }
+
+    function restoreDefaults (selected, defaults) {
+      const names = Array.isArray(defaults) ? [...defaults] : [];
+      return { names, changed: !isDefaultSelection(selected, names) };
     }
 
     // 移出时删掉该名字的每一次出现：schema 不拒绝重复，只删第一处会让
@@ -147,20 +154,18 @@ window.__ModuleLoader__.load({
 
     const en = {
       nav: 'Tool discovery',
-      hero: 'The first request carries the four small entries below plus full schemas for the configured initial set (core tools and the current preset’s retained tools by default). Other tools disclose their real native schemas on the turn after explicit selection, and every call still follows the host’s own approval and sandbox chain.',
+      hero: 'When discovery is on, a new session’s first native request includes three discovery entries and the resident tools: configured initial tools, retained framework tools and, by default, eligible core and current-preset tools. The host may also expose tools registered directly by the agent. To browse categories, call tool_list; category cards are not sent up front.',
       about: 'Design invariants & permissions',
-      entriesGroup: 'Four entries',
-      entryListAnswer: 'Which tools are discoverable in this category?',
-      entryListResult: 'Returns paginated full tool names',
+      entriesGroup: 'Three discovery entries',
+      entryListAnswer: 'Which categories or tools are available?',
+      entryListResult: 'Browse category cards or tool names by page, or inspect this session’s selections and limits',
       entrySearchAnswer: 'Which tool suits this task?',
       entrySearchResult: 'Returns top-K candidate cards (short purpose + ref/revision)',
       entryLoadAnswer: 'I want these tools.',
       entryLoadResult: 'Admits the tools; their real schemas appear in the next request',
-      entryUnloadAnswer: 'I no longer need these tools.',
-      entryUnloadResult: 'Removes admitted tools from the next request’s declarations',
       activeNo: 'Does not change the active set',
       activeYes: 'Changes the active set',
-      invariants: 'The design admits tools per session: tool_load discloses a tool from the next request, tool_unload retracts it, and retraction survives revocation and version changes. Disclosure is not execution permission: every call still passes the host’s own approval, sandbox, and permission chain — plus an admission gate that requires the name to have been loaded this session.',
+      invariants: 'A successful tool_load admits a tool for this session. Use it from the next request, not in the response that loaded it. Host revocation or replacement invalidates the old admission. Seeing a tool is not permission to execute it; the host’s permissions, approvals and sandbox still apply.',
       statFixed: 'fixed entries',
       statCatalog: 'catalog tools',
       statSelected: 'initial list',
@@ -173,7 +178,7 @@ window.__ModuleLoader__.load({
       presetTools: 'Always allow tools specified by the preset',
       presetToolsHelp: 'On by default. Includes only the current bound preset’s registered tools, even when manual injection is off. Does not grant tools from other presets or bypass native permissions. Reconciles on the next request.',
       gateOwnScope: 'Gate agent’s own registrations',
-      gateOwnScopeHelp: 'On by default. Tools a runtime registers into the agent’s own scope cannot be masked by the host, so admission is their only gate: on = they must also pass tool_load before executing. Off = own-scope tools outside the catalog execute freely.',
+      gateOwnScopeHelp: 'On by default. The host cannot hide the agent’s own registrations. When on, non-resident tools in this catalog must still be loaded before use. When off, those own-scope tools follow the host’s permissions without this admission check. Existing runtimes keep their previous setting.',
       title: 'Manual initial tool list',
       intro: 'Lists application-wide registered tools, not session loading state. When manual injection is on, checked tools are advertised initially. Preset retention is controlled separately; registration does not guarantee permission in every session.',
       groupNote: 'Grouping: built-in = DSH default list, MCP = mcp__ prefix, everything else is plugin/third-party (the registry does not record the owning plugin).',
@@ -189,8 +194,8 @@ window.__ModuleLoader__.load({
       missing: 'not registered in the application catalog — uncheck to remove',
       unknown: 'global registration status not confirmed',
       fixed: 'Always present',
-      fixedNote: 'The four discovery entries are always advertised and cannot be removed — except in presets listed under disabledPresets, where they hide along with the rest of the plugin.',
-      pending: 'The list reconciles on the next request. Existing on-demand admissions remain until unloaded.',
+      fixedNote: 'The three discovery entries cannot be changed by this list. They are hidden in presets listed under disabledPresets.',
+      pending: 'Changes to the initial list apply on the next request. Unchecking a tool does not revoke a separate on-demand admission.',
       saved: 'Saved.',
       failed: 'Not saved — the host rejected the write. Retry.',
       tolerantLoad: 'Allow idempotent loading of initial tools',
@@ -198,44 +203,41 @@ window.__ModuleLoader__.load({
       exactList: 'Use an exact initial tool list (including DSH core tools)',
       exactListHelp: 'Off by default: when initial injection is enabled, registered core tools are also included. Turn on to require tool_load for unlisted core tools. Applied to running sessions without a reload.',
       disabledPresets: 'Presets where discovery stays off (JSON)',
-      disabledPresetsHelp: 'Preset ids in which this plugin stays inert: the four discovery entries are hidden, nothing else is masked, and no admission gate applies — native tools behave exactly as without this plugin. Default ["minimal"], the built-in minimal preset. [] turns discovery back on everywhere. Reconciles on the next request.',
+      disabledPresetsHelp: 'For these preset ids, the three discovery entries are hidden. Other tools keep the host’s normal visibility and permissions. The default is ["minimal"]; [] enables discovery everywhere. Changes apply on the next request.',
       advanced: 'Advanced configuration',
-      reload: 'These fields apply to running sessions without a reload; the read-only entry below comes from the deployment config.',
+      advancedHelp: 'Most edits apply to running sessions. Start a new runtime to use changed expiry times. Trusted framework entries come from deployment configuration and are read-only here.',
       locale: 'Model-facing language', auto: 'Follow interface', en: 'English', zh: 'Chinese',
       budgets: 'Budget overrides (JSON)',
-      budgetsHelp: 'null disables overrides. Use an object of budget keys and positive integers or null for individual hard limits. Applied to running sessions without a reload (the two TTL keys still need one). Small limits can block normal tasks or add model round-trips; they do not guarantee lower token costs.',
+      budgetsHelp: 'Use positive integers; null clears editable overrides or disables an individual optional limit. maxInitialCategories caps categories per tool_list page, not the first request. maxActiveTools and maxActiveSchemaBytes cap on-demand selections, not resident tools or first-request size. A full active limit blocks new selections; it does not evict existing ones.',
       categoryConfig: 'Category navigation copy (JSON)',
       categoryConfigHelp: 'Use an object keyed by category, with title and capabilitySummary. An empty object uses localized defaults. Applied to running sessions without a reload. Categories do not grant permissions.',
       framework: 'Trusted framework entries (read-only, from the deployment config)',
       apply: 'Save',
       invalidValue: 'Invalid configuration: check known keys, positive integer limits, or category title/capabilitySummary fields.',
       loading: 'Configuration is loading or unavailable.', readOnly: 'This configuration is read-only.', saving: 'Saving…',
-      // 生效时机徽标（FEATURE_EFFECT 驱动；title 提供悬停全文）。
-      fxReload: 'reloads plugin', fxSession: 'new session', fxTurn: 'next turn',
-      fxReloadTitle: 'Saving this field reloads the plugin; in-memory state may reset.',
-      fxSessionTitle: 'Applies when a new session creates its runtime.',
-      fxTurnTitle: 'Takes effect on the next turn.',
+      fxReload: 'deployment setting', fxSession: 'new runtime', fxTurn: 'live',
+      fxReloadTitle: 'Read-only here. A change to the deployment configuration reloads the plugin.',
+      fxSessionTitle: 'Only newly created session runtimes use the saved value.',
+      fxTurnTitle: 'Running sessions use the saved value on the next applicable request or call.',
       matchCount: (n) => `${n} match${n === 1 ? '' : 'es'}`,
-      jsonInvalidNow: 'Invalid JSON — the saved button is disabled until it parses.',
+      jsonInvalidNow: 'Check the JSON, editable keys and values before saving.',
       alreadyDefault: 'Already the DSH default list.',
       clearSearch: 'Clear filter',
     };
     const zh = {
       nav: '工具发现',
-      hero: '首轮携带下面四个小入口，以及配置的初始集合的完整 schema（默认含核心工具与当前 preset 保留的工具）。其它工具在显式选定后的下一轮披露真实原生 schema；每次调用仍走宿主原生的审批与沙箱链。',
+      hero: '启用发现时，新会话的首个原生请求包含三个发现入口和常驻工具：配置的初始名单、框架保留项，默认还包括当前可用的核心工具和当前预设保留的工具。宿主也可能直接披露智能体自己注册的工具。类别卡不会预先发送；用 tool_list 按页查看。',
       about: '设计约束与权限说明',
-      entriesGroup: '四个入口',
-      entryListAnswer: '某类别里有哪些可发现工具？',
-      entryListResult: '返回分页的完整工具名',
+      entriesGroup: '三个发现入口',
+      entryListAnswer: '有哪些类别或工具可用？',
+      entryListResult: '按页查看类别卡或工具名，也可查看本会话的选择与限额',
       entrySearchAnswer: '哪个工具适合当前任务？',
       entrySearchResult: '返回 Top-K 候选卡（短用途 + ref/revision）',
       entryLoadAnswer: '我要用哪些工具？',
       entryLoadResult: '准入这些工具；下一轮起披露真实 schema',
-      entryUnloadAnswer: '我不再需要哪些工具？',
-      entryUnloadResult: '把已准入的工具移出下一轮的工具声明',
       activeNo: '不改变激活集合',
       activeYes: '改变激活集合',
-      invariants: '设计按会话准入工具：tool_load 使工具从下一请求起披露，tool_unload 撤回，撤回对撤权与换版同样有效。披露不是执行许可：每次调用仍走宿主原生的审批、沙箱与权限链——外加一道准入门禁，要求该名字在本会话内已 load。',
+      invariants: 'tool_load 成功后，本会话可从下一请求起使用该工具，不能在发出加载的同一响应内调用。宿主撤权或更换工具定义后，旧准入失效。看见工具不等于获准执行；宿主的权限、审批与沙箱仍然有效。',
       statFixed: '常驻入口',
       statCatalog: '目录工具',
       statSelected: '初始名单',
@@ -248,7 +250,7 @@ window.__ModuleLoader__.load({
       presetTools: '永远放行 preset 规定的工具',
       presetToolsHelp: '默认开启。保留当前会话实际绑定 preset 登记的工具，即使关闭手动初始注入；不会放行其它 preset 的工具或绕过原生权限。在下一请求对齐。',
       gateOwnScope: '对 agent 自身注册的工具同样要求准入',
-      gateOwnScopeHelp: '默认开启。注册到 agent 自身 scope 的工具宿主无法遮蔽，准入是它唯一的闸门：开启 = 也要先 tool_load 才能执行；关闭 = 目录之外的自身注册工具直接放行。',
+      gateOwnScopeHelp: '默认开启。宿主无法隐藏智能体自己注册的工具；开启时，其中被目录收录的非常驻工具仍须先加载。关闭后，这些自身注册的工具不再经过本插件的准入检查，宿主权限仍然有效。已有运行时保留原设置。',
       title: '手动初始工具名单',
       intro: '以下是应用全局登记目录，不是会话加载状态。开启手动初始注入后，勾选工具会直接披露；preset 保留由独立开关控制。全局已登记不代表每个会话都具有执行权限。',
       groupNote: '分组依据：内置 = DSH 默认名单，MCP = mcp__ 前缀命名，其余归为插件与第三方（注册表不记录工具归属的具体插件）。',
@@ -264,8 +266,8 @@ window.__ModuleLoader__.load({
       missing: '未在应用全局目录登记（取消勾选可移除）',
       unknown: '全局登记状态尚未确认',
       fixed: '始终存在',
-      fixedNote: '四个发现入口始终披露，不可删除；`disabledPresets` 命中的 preset 里它们随插件一起隐藏。',
-      pending: '名单在下一请求对齐；已有按需准入保持到显式卸载。',
+      fixedNote: '这三个发现入口不能通过初始名单修改；在 disabledPresets 指定的预设中隐藏。',
+      pending: '初始名单从下一请求起生效。取消勾选不撤销工具另行取得的按需准入。',
       saved: '已保存。',
       failed: '未保存——宿主拒绝了这次写入，可重试。',
       tolerantLoad: '容忍重复加载初始工具',
@@ -273,25 +275,24 @@ window.__ModuleLoader__.load({
       exactList: '使用精确初始名单（含 DSH 核心工具）',
       exactListHelp: '默认关闭：初始注入开启时还会加入已登记的核心工具。开启后，名单外的核心工具也需 tool_load。对运行中的会话立即生效，不需要重载。',
       disabledPresets: '不生效的预设名单（JSON）',
-      disabledPresetsHelp: '在这些 preset 里插件保持惰性：四个发现入口被隐藏、其它工具一律不遮罩、也不加准入门禁，原生工具与没装本插件时一致。默认 ["minimal"]，即宿主内置极简模式；填 [] 表示所有 preset 都恢复发现流程。在下一请求对齐。',
+      disabledPresetsHelp: '在这些预设中隐藏三个发现入口；其它工具保留宿主原有的可见性与权限。默认是 ["minimal"]；填 [] 表示在所有预设中启用发现。下一请求起生效。',
       advanced: '高级配置',
-      reload: '这些字段对运行中的会话立即生效，不需要重载；下面一行只读项来自部署配置。',
+      advancedHelp: '大多数修改可在运行中的会话采用；有效期的修改由新运行时采用。框架保留项来自部署配置，在此处只读。',
       locale: '模型可见文案语言', auto: '跟随界面', en: '英语', zh: '中文',
       budgets: '预算覆盖（JSON）',
-      budgetsHelp: 'null 表示不覆盖。对象可填写预算键与正整数，单项硬限额可用 null 关闭。对运行中的会话立即生效（两个 TTL 键仍需重载）。较小上限可能阻断正常任务或增加模型往返，不保证降低 token 成本。',
+      budgetsHelp: '数值须为正整数。填 null 清除可编辑覆盖，单个可选上限也可用 null 关闭。maxInitialCategories 限制 tool_list 每页的类别数，不限制首轮请求。maxActiveTools 和 maxActiveSchemaBytes 只限制按需选择，不计常驻工具，也不是首轮大小上限。额度已满会拒绝新增，不会挤掉已有选择。',
       categoryConfig: '类别导航文案（JSON）',
       categoryConfigHelp: '以类别为键，填写 title 与 capabilitySummary；空对象使用本地化默认值。对运行中的会话立即生效。类别不授予权限。',
       framework: '可信框架保留项（只读，来自部署配置）',
       apply: '保存',
       invalidValue: '配置无效：请检查支持的键、正整数上限、或类别的 title/capabilitySummary 字段。',
       loading: '配置正在加载或暂不可用。', readOnly: '当前配置为只读。', saving: '正在保存…',
-      // 生效时机徽标（FEATURE_EFFECT 驱动；title 提供悬停全文）。
-      fxReload: '保存即重载', fxSession: '新会话生效', fxTurn: '下一轮生效',
-      fxReloadTitle: '保存该字段会重新加载插件，内存状态可能重置。',
-      fxSessionTitle: '新会话创建 runtime 时采用。',
-      fxTurnTitle: '下一轮生效。',
+      fxReload: '部署配置', fxSession: '新运行时', fxTurn: '动态生效',
+      fxReloadTitle: '此项在这里只读；修改部署配置中的此字段会重载插件。',
+      fxSessionTitle: '只有新建的会话运行时采用保存后的值。',
+      fxTurnTitle: '运行中的会话在下一次相关请求或调用时采用保存后的值。',
       matchCount: (n) => `匹配 ${n} 项`,
-      jsonInvalidNow: 'JSON 无效——解析成功前保存按钮保持禁用。',
+      jsonInvalidNow: '暂不能保存：请检查 JSON 格式、可编辑的键及取值。',
       alreadyDefault: '已是 DSH 默认名单。',
       clearSearch: '清除筛选',
     };
@@ -339,18 +340,33 @@ window.__ModuleLoader__.load({
       } catch { /* 记录失败不影响 UI 呈现 */ }
     }
 
-    // effectKind：何时生效的机器可读类别，驱动标签旁的小徽标（t('fxReload') 等）。
-    //   reload = 保存即重载插件；session = 新会话/成功压缩后；turn = 下一轮。
-    //   null = 无徽标（不该出现，防御性回退）。与 config.mjs 的 volatile 标记一一对应。
+    // 可保存不等于已有 runtime 会重读：own-scope 策略和两个过期时间在创建时捕获。
     const FEATURE_EFFECT = {
       initialToolsEnabled: 'turn',
       alwaysAllowPresetTools: 'turn',
       gateOwnScopeTools: 'session',
-      // 二者已随 volatile 化改为运行中生效（服务端监听 loader/volatile-update 后立即重算
-      // 掩码/常驻名单与 engine 配置），不再需要重挂载插件。
       tolerantLoadProtected: 'turn',
       respectAlwaysVisible: 'turn',
     };
+    const RUNTIME_BUDGET_KEYS = ['listCursorTtlMs', 'candidateTtlMs'];
+
+    function hiddenBudgetKey (constraints, name) {
+      return constraints?.deprecatedBudgetKeys?.includes(name) || constraints?.domainOnlyBudgetKeys?.includes(name);
+    }
+
+    function budgetKeyGroups (constraints) {
+      const keys = (constraints?.budgetKeys ?? []).filter(key => !hiddenBudgetKey(constraints, key));
+      return [
+        ['turn', keys.filter(key => !RUNTIME_BUDGET_KEYS.includes(key))],
+        ['session', keys.filter(key => RUNTIME_BUDGET_KEYS.includes(key))],
+      ].filter(([, names]) => names.length > 0);
+    }
+
+    // 只隐藏宿主明确标记的键；真正的未知键不冒充兼容值，保留在编辑框供纠错并拒绝保存。
+    function budgetEditorValue (saved, constraints) {
+      if (saved == null) return null;
+      return Object.fromEntries(Object.entries(saved).filter(([key]) => !hiddenBudgetKey(constraints, key)));
+    }
 
     function featureChoices(value) {
       return [
@@ -363,8 +379,15 @@ window.__ModuleLoader__.load({
     }
 
     const BOOLEAN_SETTINGS = featureChoices({}).map(([key]) => key);
-    function saveSetting(form, key, value) {
+    function saveSetting(form, key, value, snapshot) {
       if (![...BOOLEAN_SETTINGS, 'alwaysVisible', 'locale', 'budgets', 'categoryConfig', 'disabledPresets'].includes(key)) return Promise.resolve(false);
+      if (key === 'budgets') {
+        const constraints = snapshot?.meta?.constraints;
+        if (!Array.isArray(constraints?.budgetKeys) || !validAdvancedSetting(key, value, constraints)) return Promise.resolve(false);
+        // 合并最新宿主快照的只读兼容值，不读旧草稿。null 仅清空可编辑覆盖。
+        const retained = Object.entries(snapshot.value?.budgets ?? {}).filter(([name]) => hiddenBudgetKey(constraints, name));
+        if (retained.length) value = { ...value, ...Object.fromEntries(retained) };
+      }
       return form.mutate([{ op: 'set', path: [key], value }]);
     }
 
@@ -378,7 +401,7 @@ window.__ModuleLoader__.load({
       if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
       if (key === 'budgets') {
         if (!Array.isArray(constraints?.budgetKeys)) return false;
-        return Object.entries(value).every(([name, limit]) => constraints.budgetKeys.includes(name)
+        return Object.entries(value).every(([name, limit]) => constraints.budgetKeys.includes(name) && !hiddenBudgetKey(constraints, name)
           && ((limit === null && constraints.optionalLimitKeys?.includes(name))
             || (typeof limit === 'number' && Number.isInteger(limit) && limit > 0)));
       }
@@ -556,23 +579,18 @@ window.__ModuleLoader__.load({
       }, h('span', { 'aria-hidden': 'true', style: S.switchThumb(checked) }));
     }
 
-    function JsonSetting ({ t, name, value, disabled, keys, shape = 'object', onSave, draftStore }) {
+    function effectBadge (t, effect) {
+      const key = `fx${effect[0].toUpperCase()}${effect.slice(1)}`;
+      return h('span', { style: S.fxBadge, title: t(`${key}Title`) }, t(key));
+    }
+
+    function JsonSetting ({ t, name, value, disabled, keys, keyGroups, effect, constraints, onSave, draftStore }) {
       const [draft, setDraft] = useState(() => draftStore.read(name, value));
-      // 实时校验：输入即解析（不等人点保存才报错）。
-      // 语法错**与形状错**都禁用保存，并显示 jsonInvalidNow。
-      //   * shape='object'（budgets / categoryConfig）：必须是对象；budgets 额外接受 null（关闭覆盖）。
-      //   * shape='string-array'（disabledPresets）：必须是非空字符串数组，逐项去空白后非空。
-      // 形状错与语法错同归为 undefined（JSON.parse 不会产出 undefined，二者不冲突）。
+      // 与写入使用同一判据，禁止通过手写 JSON 修改不在面板中展示的预算键。
       const parseDraft = (text) => {
         try {
           const parsed = JSON.parse(text);
-          if (Array.isArray(parsed)) {
-            if (shape !== 'string-array') return undefined;
-            return parsed.every((item) => typeof item === 'string' && item.trim().length > 0) ? parsed : undefined;
-          }
-          if (shape === 'string-array') return undefined;
-          if ((parsed === null && name !== 'budgets') || (parsed !== null && typeof parsed !== 'object')) return undefined;
-          return parsed;
+          return validAdvancedSetting(name, parsed, constraints) ? parsed : undefined;
         } catch {
           return undefined;
         }
@@ -584,9 +602,12 @@ window.__ModuleLoader__.load({
         onSave(name, parsedNow);
       };
       return h('section', { style: S.jsonSection },
-        h('label', { htmlFor: `tool-discovery-${name}`, style: S.featLabel }, t(name)),
+        h('div', { style: S.featHead },
+          h('label', { htmlFor: `tool-discovery-${name}`, style: S.featLabel }, t(name)), effect && effectBadge(t, effect)),
         h('p', { style: S.featHelp }, t(`${name}Help`)),
         Array.isArray(keys) && keys.length > 0 ? h('code', { style: S.jsonKeys }, keys.join(', ')) : null,
+        keyGroups?.map(([kind, names]) => h('div', { key: kind, style: S.featHead },
+          effectBadge(t, kind), h('code', { style: S.jsonKeys }, names.join(', ')))),
         h('textarea', { id: `tool-discovery-${name}`, rows: 6, value: draft, disabled,
           'aria-invalid': parsedNow === undefined ? 'true' : undefined,
           style: parsedNow === undefined ? { ...S.textarea, borderColor: DANGER } : S.textarea,
@@ -617,22 +638,18 @@ window.__ModuleLoader__.load({
       const searching = query.trim() !== '';
       const groups = useMemo(() => groupRows(visible, snapshot?.meta?.default), [visible, snapshot]);
       const features = useMemo(() => Object.fromEntries(featureChoices(snapshot?.value).map((row) => [row[0], row])), [snapshot]);
+      const constraints = snapshot?.meta?.constraints;
+      const editableBudgets = budgetEditorValue(snapshot?.value?.budgets, constraints);
 
       const featureRow = (key, hairline) => {
         const row = features[key];
         if (row === undefined) return null;
         const [, label, help, checked] = row;
-        const effect = FEATURE_EFFECT[key];
-        // 徽标键名 fxReload/fxSession/fxTurn + 对应 *Title 悬停全文；无类别则不渲染。
-        const badge = effect == null ? null : h('span', {
-          style: S.fxBadge,
-          title: t(`fx${effect[0].toUpperCase()}${effect.slice(1)}Title`),
-        }, t(`fx${effect[0].toUpperCase()}${effect.slice(1)}`));
         return h('div', { key, style: S.featRow(hairline) },
           h('div', { style: S.featText },
             h('div', { style: S.featHead },
               h('label', { id: `tool-discovery-${key}-label`, htmlFor: `tool-discovery-${key}`, style: S.featLabel }, t(label)),
-              badge),
+              effectBadge(t, FEATURE_EFFECT[key])),
             h('p', { id: `tool-discovery-${key}-help`, style: S.featHelp }, t(help))),
           h(Switch, {
             id: `tool-discovery-${key}`, checked, disabled,
@@ -674,10 +691,7 @@ window.__ModuleLoader__.load({
         h('section', { style: S.card },
           h('h3', { style: S.cardTitle }, t('entriesGroup')),
           h('div', { style: S.cards },
-            ...[['tool_list', 'entryListAnswer', 'entryListResult', false],
-              ['tool_search', 'entrySearchAnswer', 'entrySearchResult', false],
-              ['tool_load', 'entryLoadAnswer', 'entryLoadResult', true],
-              ['tool_unload', 'entryUnloadAnswer', 'entryUnloadResult', true]].map(([name, answer, result, activates]) =>
+            ...ENTRY_CARDS.map(([name, answer, result, activates]) =>
               h('div', { key: name, style: S.entryCard },
                 h('code', { style: S.entryName }, name),
                 h('p', { style: S.entryText }, t(answer)),
@@ -691,7 +705,7 @@ window.__ModuleLoader__.load({
           featureRow('gateOwnScopeTools', true)),
 
         h('section', { style: S.card },
-          h('h3', { style: S.cardTitle }, t('title')),
+          h('div', { style: S.featHead }, h('h3', { style: S.cardTitle }, t('title')), effectBadge(t, 'turn')),
           h('p', { style: S.cardDesc }, t('intro')),
           h('div', { style: S.chips },
             h('span', { style: S.chip }, `${t('statFixed')}: ${built.fixed.length}`),
@@ -763,16 +777,16 @@ window.__ModuleLoader__.load({
 
         h('details', { style: S.card },
           h('summary', { style: S.summary }, t('advanced')),
-          h('p', { style: S.note }, t('reload')),
+          h('p', { style: S.note }, t('advancedHelp')),
           h('div', { style: S.featRow(true) },
-            h('div', { style: S.featText },
-              h('label', { htmlFor: 'tool-discovery-locale', style: S.featLabel }, t('locale'))),
+            h('div', { style: S.featHead },
+              h('label', { htmlFor: 'tool-discovery-locale', style: S.featLabel }, t('locale')), effectBadge(t, 'turn')),
             h('select', { id: 'tool-discovery-locale', value: locale, disabled, style: S.select,
               onChange: event => onSetting('locale', event.target.value) },
               ...[...new Set(['auto', 'en', 'zh', locale])].map(value => h('option', { key: value, value }, ['auto', 'en', 'zh'].includes(value) ? t(value) : value)))),
           h(JsonSetting, {
             key: `disabledPresets:${JSON.stringify(snapshot?.value?.disabledPresets)}`,
-            t, name: 'disabledPresets', shape: 'string-array', draftStore,
+            t, name: 'disabledPresets', effect: 'turn', draftStore,
             value: Array.isArray(snapshot?.value?.disabledPresets) ? snapshot.value.disabledPresets : [],
             // 元数据未就绪时读不到 schema 默认值（schemaDefaultOf 只能给 []），而 [] 是
             // 明确语义——"所有 preset 都恢复发现流程"，不是"未设置"。此时必须禁用保存：
@@ -783,13 +797,19 @@ window.__ModuleLoader__.load({
           }),
           featureRow('tolerantLoadProtected', true),
           featureRow('respectAlwaysVisible', true),
-          ...['budgets', 'categoryConfig'].map(name => h(JsonSetting, {
-            key: `${name}:${JSON.stringify(snapshot?.value?.[name])}`,
-            t, name, draftStore, value: snapshot?.value?.[name] ?? (name === 'budgets' ? null : {}),
-            disabled: disabled || !snapshot?.meta?.constraints,
-            keys: snapshot?.meta?.constraints?.[name === 'budgets' ? 'budgetKeys' : 'categoryKeys'], onSave: onSetting,
-          })),
-          h('p', { style: S.note }, `${t('framework')}: ${(snapshot?.meta?.frameworkRetained ?? []).join(', ') || '—'}`)))
+          h(JsonSetting, {
+            key: `budgets:${JSON.stringify(editableBudgets)}`, t, name: 'budgets', draftStore,
+            value: editableBudgets, constraints, disabled: disabled || !Array.isArray(constraints?.budgetKeys),
+            keyGroups: budgetKeyGroups(constraints), onSave: onSetting,
+          }),
+          h(JsonSetting, {
+            key: `categoryConfig:${JSON.stringify(snapshot?.value?.categoryConfig)}`, t, name: 'categoryConfig', draftStore,
+            value: snapshot?.value?.categoryConfig ?? {}, constraints, disabled: disabled || !Array.isArray(constraints?.categoryKeys),
+            keys: constraints?.categoryKeys, effect: 'turn', onSave: onSetting,
+          }),
+          h('div', { style: S.featHead },
+            h('p', { style: S.note }, `${t('framework')}: ${(snapshot?.meta?.frameworkRetained ?? []).join(', ') || '—'}`),
+            effectBadge(t, 'reload'))))
     }
 
     /**
@@ -889,7 +909,7 @@ window.__ModuleLoader__.load({
           clearNoticeTimer();
           let ok = false;
           try {
-            ok = await saveSetting(form, key, value);
+            ok = await saveSetting(form, key, value, current);
           } catch (reason) {
             logSaveFailure(reason);
           } finally {
@@ -932,8 +952,9 @@ window.__ModuleLoader__.load({
         }, []);
         const onRestore = useCallback(() => {
           const current = getSnapshot();
-          if (!current.metaAvailable || isDefaultSelection(current.value.alwaysVisible, current.defaults)) return false;
-          return write([...current.defaults]);
+          if (!current.metaAvailable) return false;
+          const result = restoreDefaults(current.value.alwaysVisible, current.defaults);
+          return result.changed ? write(result.names) : false;
         }, []);
 
         const onFeature = useCallback((key, enabled) => {
@@ -975,7 +996,8 @@ window.__ModuleLoader__.load({
 
     // 供 vm 内测试取用（不参与渲染）：纯逻辑 + 接缝 + 装配点。
     exports.__test = {
-      buildRows, filterRows, toggleName, isDefaultSelection, setMembership, groupRows, featureChoices, saveSetting, validAdvancedSetting,
+      buildRows, filterRows, toggleName, isDefaultSelection, restoreDefaults, setMembership, groupRows, featureChoices, saveSetting, validAdvancedSetting,
+      budgetEditorValue, budgetKeyGroups,
       ownView, alwaysVisibleNode, rehydratedDict, schemaDefaultOf, readMeta, createTabRoot, createSnapshotSource, SettingsPanel,
       FIXED_ENTRIES, NS, PLUGIN_TAB_ID, SECTION_ID, SLOT, createDraftStore, S, zh, en,
       FEATURE_EFFECT, ensurePanelStyles, PANEL_CSS,
@@ -986,5 +1008,3 @@ window.__ModuleLoader__.load({
     return module.exports;
   },
 });
-
-// sourceMappingURL=client.js.map
