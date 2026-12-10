@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { globalToolInventory, presetToolNamesOf } from '../../adapters/dsh/tool-inventory.mjs';
-import { buildRows } from '../../client/model.mjs';
+import { loadClient } from './client-loader.mjs';
+const { buildRows } = loadClient().exports.__test;
 const layer = names => ({ tools: new Map(names.map(name => [name, { name }])) });
 
 test('application inventory unions registration layers, deduplicates, excludes controls; never asks a session view', () => {

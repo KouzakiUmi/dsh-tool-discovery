@@ -180,7 +180,7 @@ window.__ModuleLoader__.load({
       gateOwnScope: 'Gate agent’s own registrations',
       gateOwnScopeHelp: 'On by default. The host cannot hide the agent’s own registrations. When on, non-resident tools in this catalog must still be loaded before use. When off, those own-scope tools follow the host’s permissions without this admission check. Existing runtimes keep their previous setting.',
       title: 'Manual initial tool list',
-      intro: 'Lists application-wide registered tools, not session loading state. When manual injection is on, checked tools are advertised initially. Preset retention is controlled separately; registration does not guarantee permission in every session.',
+      intro: 'This directory lists registered tools across the app, not the tools loaded in this session. With initial injection on, checked tools are advertised if the session can see them. Unchecking does not override independent core or preset retention, or grant or revoke host permissions.',
       groupNote: 'Grouping: built-in = DSH default list, MCP = mcp__ prefix, everything else is plugin/third-party (the registry does not record the owning plugin).',
       groupCore: 'Built-in tools',
       groupMcp: 'MCP tools',
@@ -252,7 +252,7 @@ window.__ModuleLoader__.load({
       gateOwnScope: '对 agent 自身注册的工具同样要求准入',
       gateOwnScopeHelp: '默认开启。宿主无法隐藏智能体自己注册的工具；开启时，其中被目录收录的非常驻工具仍须先加载。关闭后，这些自身注册的工具不再经过本插件的准入检查，宿主权限仍然有效。已有运行时保留原设置。',
       title: '手动初始工具名单',
-      intro: '以下是应用全局登记目录，不是会话加载状态。开启手动初始注入后，勾选工具会直接披露；preset 保留由独立开关控制。全局已登记不代表每个会话都具有执行权限。',
+      intro: '这里列出整个应用已登记的工具，不是本会话的加载状态。开启初始注入后，勾选且对本会话可见的工具会直接披露。取消勾选不覆盖核心工具或预设的独立保留规则，也不改变宿主权限。',
       groupNote: '分组依据：内置 = DSH 默认名单，MCP = mcp__ 前缀命名，其余归为插件与第三方（注册表不记录工具归属的具体插件）。',
       groupCore: '内置工具',
       groupMcp: 'MCP 工具',
@@ -364,7 +364,8 @@ window.__ModuleLoader__.load({
 
     // 只隐藏宿主明确标记的键；真正的未知键不冒充兼容值，保留在编辑框供纠错并拒绝保存。
     function budgetEditorValue (saved, constraints) {
-      if (saved == null) return null;
+      if (saved == null || !Array.isArray(constraints?.budgetKeys)) return null;
+      if (typeof saved !== 'object' || Array.isArray(saved)) return saved;
       return Object.fromEntries(Object.entries(saved).filter(([key]) => !hiddenBudgetKey(constraints, key)));
     }
 

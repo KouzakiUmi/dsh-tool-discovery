@@ -6,10 +6,8 @@
 // seedSelection（durable admission 行的回填入口）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-import { makeEngine, loadTools, unloadTools, binding, SCOPE_A, SCOPE_B } from './helpers.mjs';
-import * as model from '../../client/model.mjs';
+import { makeEngine, binding, SCOPE_A, SCOPE_B } from './helpers.mjs';
+import { loadClient } from './client-loader.mjs';
 import { createEntryDefinitions } from '../../adapters/dsh/entries.mjs';
 import { createText } from '../../domain/locale.mjs';
 
@@ -114,47 +112,46 @@ test('BW6: 超新限额的相同 wire 重绑可重选，冲突 schema 必须重�
   assert.equal((await s.load({ names: ['read_file'] })).response.error.code, 'BUDGET_EXCEEDED');
 });
 
-function shippedPureExports() {
-  let descriptor;
-  vm.runInNewContext(readFileSync(new URL('../../client/client.js', import.meta.url), 'utf8'), {
-    window: { __ModuleLoader__: { load: d => { descriptor = d; } } },
-    console: { error() {}, warn() {}, log() {} },
-  });
-  return descriptor.factory(id => { assert.equal(id, 'react'); return {}; }).__test;
-}
-
-test('BW7: 单个勾选取消移除所有重复项，纯模型和实际发布内联函数一致', async () => {
-  const shipped = shippedPureExports();
+test('BW7: 使用发布的面板切换并保存初始名单，取消一次就移除所有重复项', async () => {
+  const shipped = loadClient().exports.__test;
   let value = ['read_file', 'extra_tool', 'read_file'];
   const original = [...value];
   const next = shipped.toggleName(value, 'read_file');
   assert.deepEqual([...next], ['extra_tool']);
-  assert.deepEqual(model.toggleName(value, 'read_file'), ['extra_tool']);
   assert.deepEqual(value, original, '不能原地改写配置');
   assert.equal(await shipped.saveSetting({ mutate: async edits => { value = [...edits[0].value]; return true; } }, 'alwaysVisible', next), true);
   assert.equal(shipped.buildRows({ choices: [{ name: 'read_file' }] }, value).rows.find(r => r.name === 'read_file').selected, false);
   for (let i = 0; i < 100; i++) {
     const raw = Array.from({ length: i }, (_, j) => `tool_${j % 7}`);
-    const toggled = model.toggleName(raw, 'tool_3');
-    assert.equal(toggled.includes('tool_3'), !raw.includes('tool_3'));
-    assert.deepEqual([...shipped.toggleName(raw, 'tool_3')], toggled);
+    const expected = raw.includes('tool_3') ? raw.filter(name => name !== 'tool_3') : [...raw, 'tool_3'];
+    assert.deepEqual([...shipped.toggleName(raw, 'tool_3')], expected);
   }
 });
 
-test('BW8: 技能指南只在新选择/重新选择时交付一次，重复 load 与幂等重载不回灌', async () => {
-  const s = await scenario({ bindings: [binding({ name: 'guided_tool', namespace: 'files', skill: { skillRevision: 'v1', usage: 'Use the capability according to this guidance', limitations: [] } })] });
+test('BW8: 首次选择和目录换版后各交付一次对应指南，重复加载不回灌', async () => {
+  const guided = version => binding({ name: 'guided_tool', namespace: 'files', generation: version,
+    skill: { skillRevision: version, usage: `Guidance for ${version}`, limitations: [] } });
+  const s = await scenario({ bindings: [guided('v1')] });
   const first = await s.load({ names: ['guided_tool'] });
+  assert.equal(first.response.ok, true);
   assert.equal(first.response.data.skills.length, 1);
+  assert.equal(first.response.data.skills[0].skillRevision, 'v1');
   const repeated = await s.load({ names: ['guided_tool'] });
   assert.equal(repeated.response.ok, true);
   assert.equal(repeated.response.data.skills.length, 0, '已提交同版本去冗余');
   assert.deepEqual(repeated.admitted, []);
 
-  assert.equal((await unloadTools(s.engine, SCOPE_A, { names: ['guided_tool'] })).response.ok, true);
+  const refresh = s.engine.refreshCatalog([guided('v2')]);
+  assert.deepEqual(refresh.invalidatedNames, ['guided_tool']);
+  assert.equal(s.engine.getState(SCOPE_A).selected.size, 0);
   const reload = await s.load({ names: ['guided_tool'] });
   assert.equal(reload.response.ok, true);
   assert.equal(reload.response.data.skills.length, 1, '重新选择后指南再次交付');
+  assert.equal(reload.response.data.skills[0].skillRevision, 'v2');
+  assert.equal(reload.response.data.skills[0].usage, 'Guidance for v2');
   assert.equal(reload.admitted.length, 1);
+  assert.notEqual(reload.admitted[0].revision, first.admitted[0].revision);
+  assert.deepEqual((await s.load({ names: ['guided_tool'] })).response.data.skills, []);
 });
 
 test('BW9: 新技能仍受字节上限约束，失败后不留下选择且健康工具可继续加载', async () => {
