@@ -23,6 +23,10 @@ Nothing in this file is a product-acceptance statement. For the authoritative pe
 what is verified, what is unverified, and what this version refuses to support — see
 [`plugin/docs/05-current-status.md`](plugin/docs/05-current-status.md).
 
+## [Unreleased]
+
+- Admit the explicit DSH Core `0.3.0-alpha.1` package peers in strict prerelease resolution, while retaining the supported 0.2 peers and the host-provided Schemastery prereleases. Remove the retired declarative `agents` key from the test-only Loader composition; fixture Agents already use `ctx.agents`. The compatibility declarations that record verified host runs remain unchanged pending a real Alpha.1 composition run.
+
 ## [0.8.0] — 2026-12-11
 
 - **Breaking: discovery protocol v4 exposes only `tool_list`, `tool_search` and `tool_load`.** Remove calls to `tool_unload`; there is no replacement command. `tool_load({action:"unload"})` is rejected without changing selections. Standalone consumers must stop using `handleUnload`, `validateUnloadRequest` and `removeSelection`. The durable admission format is unchanged; host withdrawal and replacement still invalidate old access.
