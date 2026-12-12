@@ -16,7 +16,7 @@
 
 ---
 
-> This README describes **protocol v4 (source version `0.8.0`)**. `tool_unload` has been removed; legacy `tool_load({action:"unload"})` requests do not revoke selections either. DSH Core 0.2.2-rc.1+ is required. See the [current contract](plugin/docs/00-current-contract.md) for parameters and migration details. npm publication status is decided by [the registry](https://www.npmjs.com/package/dsh-tool-discovery).
+> This README describes **protocol v4 (source version `0.8.1`)**. `tool_unload` has been removed; legacy `tool_load({action:"unload"})` requests do not revoke selections either. DSH Core 0.2.2-rc.1+ is required. See the [current contract](plugin/docs/00-current-contract.md) for parameters and migration details. npm publication status is decided by [the registry](https://www.npmjs.com/package/dsh-tool-discovery).
 
 ## Feature preview
 
@@ -381,7 +381,7 @@ stands.
 
 ## Get the source
 
-The source version of this branch is **`0.8.0`** (protocol v4). Check npm publication and provenance in
+The source version of this branch is **`0.8.1`** (protocol v4). Check npm publication and provenance in
 [the registry](https://www.npmjs.com/package/dsh-tool-discovery); a GitHub build release alone does
 not establish npm availability. Which version a download carries is decided by its tarball manifest,
 not by assuming that `main`, the release name and this document always agree.
