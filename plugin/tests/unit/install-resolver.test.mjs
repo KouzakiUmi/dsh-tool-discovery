@@ -8,6 +8,7 @@ import {
   HOST_MODULES, anchorHasModules, compareCoreVersions, localInstallAnchors,
   pickInstallRoot, probeHost, sessionServiceModules,
 } from '../../contracts/install-resolver.mjs'
+import { serviceEntries } from '../../contracts/harness.mjs'
 
 /** 在锚点内写一个可解析的最小包（package.json + main 文件）。 */
 function writePackage(anchor, specifier, version) {
@@ -123,4 +124,10 @@ test('IR9: Alpha 4 需完整的两项会话服务；残缺安装不能顶替完�
   writePackage(split, data, '0.2.3-alpha.4')
   assert.deepEqual(probeHost(split).missing, [])
   assert.equal(pickInstallRoot('', repo), split)
+})
+
+test('IR10: test composition leaves declarative agents unset for DSH 0.3', () => {
+  const loop = serviceEntries('/fixture/sessions').find(entry => entry.id === 'agent-loop')
+  // 0.2 defaults the omitted list to []; 0.3 rejects the key even if empty.
+  assert.deepEqual(loop?.config, { maxParallelToolCalls: 1 })
 })
