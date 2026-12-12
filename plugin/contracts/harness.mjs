@@ -30,7 +30,8 @@ export function serviceEntries (persistenceRoot) {
     { id: 'approval', name: '@deepseek-ai/dsh-user-approval', config: { policy: 'ask' } },
     { id: 'llm', name: '@deepseek-ai/dsh-llm', config: {} },
     { id: 'agents', name: '@deepseek-ai/dsh-agent', config: {} },
-    { id: 'agent-loop', name: '@deepseek-ai/dsh-agent-loop', config: { maxParallelToolCalls: 1, agents: [] } }
+    // 0.2 defaults an omitted agents list to []; 0.3 rejects the removed key.
+    { id: 'agent-loop', name: '@deepseek-ai/dsh-agent-loop', config: { maxParallelToolCalls: 1 } }
   ]
 }
 
