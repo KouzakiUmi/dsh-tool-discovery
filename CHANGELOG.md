@@ -23,7 +23,7 @@ Nothing in this file is a product-acceptance statement. For the authoritative pe
 what is verified, what is unverified, and what this version refuses to support — see
 [`plugin/docs/05-current-status.md`](plugin/docs/05-current-status.md).
 
-## [Unreleased]
+## [0.8.1] — 2026-12-12
 
 - Admit the explicit DSH Core `0.3.0-alpha.1` package peers in strict prerelease resolution, while retaining the supported 0.2 peers and the host-provided Schemastery prereleases. Remove the retired declarative `agents` key from the test-only Loader composition; fixture Agents already use `ctx.agents`. The compatibility declarations that record verified host runs remain unchanged pending a real Alpha.1 composition run.
 
