@@ -337,7 +337,7 @@ export function createRegistryAdapter(deps) {
       // Native switch-style environments offer a stable copy of the root entry. Only
       // consult origin on the exact host-resolved copy; never follow a chain supplied
       // by a tool. A wrapper changing the executable or the admitted wire is not transparent.
-      return typeof ctx.tools.setEnvironments === 'function'
+      return (typeof ctx.tools.setHosts === 'function' || typeof ctx.tools.setEnvironments === 'function')
         && ctx.tools.get(entry.name, scope) === definition
         && (toolStep === undefined || (toolStep.agent === scope && toolStep.declares(definition) === true))
         && definition.origin === source && definition.execute === source.execute

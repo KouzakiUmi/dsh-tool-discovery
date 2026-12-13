@@ -277,13 +277,14 @@ function sortedAdded (diff) {
   return [...diff.added].sort()
 }
 
-test('Alpha 4: 只有当前 scope 的宿主投影和步骤声明的同一对象，才能代表登记的原定义', () => {
+for (const setter of ['setEnvironments', 'setHosts']) test(`${setter}: 只有当前 scope 的宿主投影和步骤声明的同一对象，才能代表登记的原定义`, () => {
   const { ctx, global } = fakeCtx()
   const scope = { id: 'scope-a' }
   const other = { id: 'scope-b' }
   const name = 'scoped_target'
   const original = { ...def(name), execute: async () => 'first' }
-  const wrapper = { ...original, origin: original, resolveEnvironment: () => undefined }
+  const resolver = setter === 'setHosts' ? 'resolveHost' : 'resolveEnvironment'
+  const wrapper = { ...original, origin: original, [resolver]: () => undefined }
   const otherWrapper = { ...wrapper }
   global.set(name, original)
   const offers = new Map([[scope, wrapper], [other, otherWrapper]])
@@ -292,7 +293,7 @@ test('Alpha 4: 只有当前 scope 的宿主投影和步骤声明的同一对象�
     names: s => ({ known: ctx.tools.view(s).knownNames, restrictable: ctx.tools.view(s).restrictableNames }),
     registered: ctx.tools.get,
     get: (n, s) => n === name ? offers.get(s) : undefined,
-    setEnvironments () {},
+    [setter] () {},
   })
   const registry = makeRegistry(ctx)
   const [entry] = registry.bindingsFor(scope).bindings

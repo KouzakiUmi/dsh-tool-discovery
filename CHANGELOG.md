@@ -23,6 +23,12 @@ Nothing in this file is a product-acceptance statement. For the authoritative pe
 what is verified, what is unverified, and what this version refuses to support — see
 [`plugin/docs/05-current-status.md`](plugin/docs/05-current-status.md).
 
+## [Unreleased]
+
+### Fixed
+
+- Match the Core `0.3.0-alpha.1` execution-host rename on the discovery entries and native switch wrappers: entries declare `independent` execution on both `host` and the legacy `environment`, and switch copies are recognized through `setHosts` or `setEnvironments` without weakening origin, step or digest checks. Added switch, `ask`→`never`, `Auto`+`never` and dual-API regression coverage. Installation still follows `engines.dsh`; this fix does not add `0.3.0-alpha.1` to `dshReleases`.
+
 ## [0.8.1] — 2026-12-12
 
 - Admit the explicit DSH Core `0.3.0-alpha.1` package peers in strict prerelease resolution, while retaining the supported 0.2 peers and the host-provided Schemastery prereleases. Remove the retired declarative `agents` key from the test-only Loader composition; fixture Agents already use `ctx.agents`. The compatibility declarations that record verified host runs remain unchanged pending a real Alpha.1 composition run.

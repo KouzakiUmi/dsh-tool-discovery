@@ -3,7 +3,9 @@
 // 两步调用及全局隐藏由 gate-rc1-native-restriction 的真实 toolSet 验证。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bootAdapterComposition } from './harness.mjs'
+import { hasDshModule } from '../../contracts/install-resolver.mjs'
+import { makeTmpRoot } from '../../contracts/harness.mjs'
+import { bootAdapterComposition, forkServices } from './harness.mjs'
 import { setup, agentFor, turn, call, queueResponse, store, entries, payloadFor, resultFor, textOf } from './rc1-helpers.mjs'
 
 test('adapter: 三个真实 typed entry 注册且不要求 sessionQuery 注入', async t => {
@@ -44,6 +46,66 @@ test('adapter: load 不旁路真实宿主审批', async t => {
   const events = agent.session.snapshotEvents()
   assert.equal(events.filter(e => e.type === 'approval/asked').length, 1)
   assert.equal(events.filter(e => e.type === 'approval/decided' && e.data.outcome === 'rejected').length, 1)
+})
+
+test('adapter: ask 切到 never 后三入口仍可执行；准入拒绝与宿主审批拒绝分开', async t => {
+  const boot = await setup(t, { fixtures: ['mock-provider', 'inherited-tools', 'scope-tools', 'approval-policy'] })
+  const agent = await agentFor(t, boot, 'approval-never')
+  boot.ctx.approval.setPolicy(agent, 'never')
+  let prompts = 0
+  t.after(boot.ctx.on('approval/request', () => { prompts++; return 'allowed-once' }))
+  const name = 'fixture_mutating'
+  queueResponse({ toolCalls: [
+    call('not-admitted', 'fixture_hidden_scope', { text: 'blocked' }),
+    call('list', 'tool_list', { view: 'available', category: 'all' }),
+    call('search', 'tool_search', { category: 'all', query: name }),
+    call('load', 'tool_load', { names: [name] }),
+  ] })
+  queueResponse({ toolCalls: [
+    call('ordinary', name, { text: 'ok' }),
+    call('requires-approval', name, { text: 'blocked', triggerApproval: true }),
+  ] })
+  queueResponse({ text: 'done' })
+  await turn(agent)
+  for (const id of ['list', 'search', 'load']) assert.equal(payloadFor(agent, id).ok, true)
+  const blocked = resultFor(agent, 'not-admitted')
+  assert.equal(blocked.isError, true)
+  assert.match(textOf(blocked), /not admitted.*tool_load/)
+  assert.doesNotMatch(textOf(blocked), /user rejected/)
+  assert.equal(store.bodyCount('not-admitted'), 0)
+  assert.equal(store.bodyCount('ordinary'), 1)
+  assert.equal(resultFor(agent, 'requires-approval').isError, true)
+  assert.equal(store.bodyCount('requires-approval'), 0)
+  assert.equal(prompts, 0)
+  const events = agent.session.snapshotEvents()
+  assert.deepEqual(events.filter(e => e.type === 'approval/asked').map(e => e.data.toolName), [name])
+  assert.deepEqual(events.filter(e => e.type === 'approval/decided').map(e => e.data.outcome), ['rejected'])
+})
+
+test('adapter: Auto + never 审核允许时执行入口，不发起审批', {
+  skip: !hasDshModule('@deepseek-ai/dsh-experimental-auto-review'),
+}, async t => {
+  const tmpRoot = makeTmpRoot('approval-auto')
+  const boot = await setup(t, { tmpRoot, extraServices: [
+    ...forkServices(tmpRoot).slice(0, 3),
+    { id: 'subprocess', name: '@deepseek-ai/dsh-subprocess-local' },
+    { id: 'sandbox-policy', name: '@deepseek-ai/dsh-sandbox-policy', config: { mode: 'workspace-write', workspaceRoot: tmpRoot } },
+    { id: 'bash-sandbox', name: '@deepseek-ai/dsh-bash-sandbox' },
+    { id: 'permission', name: '@deepseek-ai/dsh-permission-presets' },
+    { id: 'auto-review', name: '@deepseek-ai/dsh-experimental-auto-review' },
+  ] })
+  const agent = await agentFor(t, boot, 'approval-auto')
+  boot.ctx.permissionPresets.set(agent.session, 'auto')
+  boot.ctx.approval.setPolicy(agent, 'never')
+  assert.equal(boot.ctx.permissionPresets.current(agent.session), 'auto')
+  assert.equal(boot.ctx.approval.overrideOf(agent.session), 'never')
+  queueResponse({ toolCalls: [call('reviewed', 'tool_list')] })
+  queueResponse({ text: '{"risk":"low","decision":"allow"}' })
+  queueResponse({ text: 'done' })
+  await turn(agent)
+  assert.equal(store.requests.filter(r => r.purpose === 'auto-review').length, 1)
+  assert.equal(payloadFor(agent, 'reviewed').ok, true)
+  assert.equal(agent.session.snapshotEvents().some(e => e.type === 'approval/asked'), false)
 })
 
 test('adapter: 预先存在的 entry 冲突拒绝激活且不留其它入口', async t => {

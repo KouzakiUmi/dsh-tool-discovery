@@ -12,7 +12,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const FIXTURES_DIR = path.resolve(HERE, '..', 'fixtures')
 export const TMP_ROOT = path.resolve(HERE, '..', 'fixtures', 'tmp')
 const sessionModules = sessionServiceModules()
-
 /** 安装内公共服务 entry（裸包名由 Loader 在安装解析域内导入）。 */
 export function serviceEntries (persistenceRoot) {
   // Alpha 3 registers a native root. Core 0.2.2 uses the native executor

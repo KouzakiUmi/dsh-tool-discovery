@@ -236,11 +236,6 @@ export async function bootAdapterComposition (options = {}) {
   const required = REQUIRED_SERVICES.filter((name) => !(options.omitSessionQuery === true && name === 'sessionQuery'))
   // storageDomain 只在装配了 storage 三件套时才是必需服务（omitStorage 是显式负向路径）。
   const requiredWithStorage = options.omitStorage === true ? required : [...required, 'storageDomain']
-  if (!options.skipServiceWait) {
-    await waitFor(() => requiredWithStorage.every((name) => ctx.get(name) !== undefined), 20000,
-      `required services; missing: ${requiredWithStorage.filter((name) => ctx.get(name) === undefined).join(', ')}`)
-  }
-
   const entryStates = () => loader.entries().map((entry) => ({
     id: entry.id,
     disabled: entry.disabled === true,
@@ -293,6 +288,22 @@ export async function bootAdapterComposition (options = {}) {
       }
     }
     if (closeErrors.length > 0) throw new Error(`closeServices 未完全关闭：${closeErrors.join(' | ')}`)
+  }
+
+  if (!options.skipServiceWait) {
+    const missing = () => requiredWithStorage.filter(name => ctx.get(name) === undefined)
+    try {
+      await waitFor(() => {
+        const absent = missing()
+        if (absent.length === 0) return true // 负向测试允许 adapter 自身激活失败
+        const errors = activationErrors()
+        if (errors.length) throw new Error(`missing: ${absent.join(', ')}; ${errors.join('\n')}`)
+        return false
+      }, 20000, `required services; missing: ${missing().join(', ')}`)
+    } catch (error) {
+      await closeServices()
+      throw error
+    }
   }
 
   return {

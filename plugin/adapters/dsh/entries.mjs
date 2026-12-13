@@ -22,7 +22,8 @@ function envelopeJson(envelope) {
 function definitionFor(deps, spec) {
   return deps.defineTool({
     name: spec.name,
-    // 入口只读写当前会话的目录和准入，不在所选执行主机上工作。
+    // 入口只读写当前会话的目录和准入。新旧 defineTool 各取自己支持的执行位置字段。
+    host: 'independent',
     environment: 'independent',
     description: spec.description,
     parameters: spec.parameters,

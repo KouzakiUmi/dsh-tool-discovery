@@ -7,39 +7,50 @@ import { makeTmpRoot } from '../../contracts/harness.mjs'
 import { executeToolCall, forkServices } from './harness.mjs'
 import { setup, agentFor, turn, call, queueResponse, store, namesAt, resultFor, textOf, entries } from './rc1-helpers.mjs'
 
-const switchHost = { skip: !hasDshModule('@deepseek-ai/dsh-tool-environment') }
+const isRc1 = dshPackageJson('@deepseek-ai/dsh-tools').version === '0.2.2-rc.1'
+const usesHost = hasDshModule('@deepseek-ai/dsh-tool-exec-host')
+const switchHost = { skip: !usesHost && !hasDshModule('@deepseek-ai/dsh-tool-environment') }
+const targetField = usesHost ? 'host' : 'environment'
+const toolService = usesHost ? 'toolExecHosts' : 'toolEnvironments'
 async function setupSwitch(t) {
   const tmpRoot = makeTmpRoot('environment-binding')
+  const module = usesHost ? 'exec-host' : 'environment'
   const boot = await setup(t, { tmpRoot, extraServices: [
     ...forkServices(tmpRoot).slice(0, 3), // sandbox/本地文件系统/工作目录
-    { id: 'environment', name: '@deepseek-ai/dsh-environment' },
-    { id: 'tool-environment', name: '@deepseek-ai/dsh-tool-environment', config: { style: 'switch' } },
+    { id: module, name: `@deepseek-ai/dsh-${module}` },
+    { id: `tool-${module}`, name: `@deepseek-ai/dsh-tool-${module}`, config: { style: 'switch' } },
   ] })
-  assert.ok(boot.ctx.get('toolEnvironments'), '官方 switch 插件必须已激活')
+  assert.ok(boot.ctx.get(toolService), '官方 switch 插件必须已激活')
   return boot
 }
 
-test('发现入口的执行位置仅为可选定义元数据，旧宿主忽略它不改变工具协议', async () => {
+test('发现入口声明独立执行位置，旧宿主忽略不认识的字段且不改变工具协议', async () => {
   const { defineTool, projectToolSchema } = await import(dshModule('@deepseek-ai/dsh-tools'))
   const build = factory => createEntryDefinitions({ defineTool: factory })
   const actual = build(defineTool)
   const offeredModes = []
   // rc.1 的 defineTool 只读取它当时认识的选项，没有 environment；在新宿主也测这个边界。
-  const unmarked = build(({ environment, ...options }) => {
-    offeredModes.push(environment)
+  const unmarked = build(({ host, environment, ...options }) => {
+    offeredModes.push([host, environment])
     return defineTool(options)
   })
   assert.deepEqual(actual.map(d => d.name), entries)
-  assert.deepEqual(offeredModes, entries.map(() => 'independent'))
-  const isRc1 = dshPackageJson('@deepseek-ai/dsh-tools').version === '0.2.2-rc.1'
+  assert.deepEqual(offeredModes, entries.map(() => ['independent', 'independent']))
   for (let i = 0; i < actual.length; i++) {
+    if (isRc1) {
+      assert.equal(actual[i].host, undefined)
+      assert.equal(actual[i].environment, undefined)
+    } else if (!switchHost.skip) {
+      assert.equal(actual[i][targetField], 'independent', entries[i])
+    }
+    // 投影不包含执行位置，只用它核对模型协议未变。
     assert.deepEqual(projectToolSchema(actual[i], true), projectToolSchema(unmarked[i], true))
+    assert.equal(unmarked[i].host, undefined)
     assert.equal(unmarked[i].environment, undefined)
-    if (isRc1) assert.equal(actual[i].environment, undefined)
   }
 })
 
-test('Alpha 4 switch：普通工具未准入和同响应都不执行；下一请求执行实际声明的宿主包装', switchHost, async t => {
+test('switch：普通工具未准入和同响应都不执行；下一请求执行实际声明的宿主包装', switchHost, async t => {
   const boot = await setupSwitch(t)
   const agent = await agentFor(t, boot, 'environment-binding')
   const hidden = 'fixture_hidden_inherited'
@@ -68,7 +79,7 @@ test('Alpha 4 switch：普通工具未准入和同响应都不执行；下一请
   assert.match(textOf(resultFor(agent, 'invalid-args')), /text/)
   const registered = boot.ctx.tools.registered(hidden, agent)
   const offered = boot.ctx.tools.get(hidden, agent)
-  assert.equal(registered.environment, undefined, '普通工具没有声明 environment')
+  assert.equal(registered[targetField], undefined, '普通工具没有声明执行位置')
   assert.notEqual(offered, registered)
   assert.equal(offered.origin, registered)
   assert.equal(observed.definition, offered)
@@ -80,26 +91,28 @@ test('Alpha 4 switch：普通工具未准入和同响应都不执行；下一请
   }
 })
 
-test('Alpha 4 switch：非本地环境仍可发现和准入，但普通工具不能因此在该环境执行', switchHost, async t => {
+test('switch：非本地环境仍可发现和准入，但普通工具不能因此在该环境执行', switchHost, async t => {
   const boot = await setupSwitch(t)
-  const { environments, toolEnvironments, workingDirectory, tools } = boot.ctx
-  const host = environments.handle('fixture-memory-only')
+  const { workingDirectory, tools } = boot.ctx
+  const hosts = boot.ctx.get(usesHost ? 'execHosts' : 'environments')
+  const selection = boot.ctx.get(toolService)
+  const host = hosts.handle('fixture-memory-only')
   let opens = 0
-  t.after(environments.register({ handle: host, displayName: 'In-memory fixture' }, {
+  t.after(hosts.register({ handle: host, displayName: 'In-memory fixture' }, {
     async open() { opens++; throw new Error('This fixture provides no transport') },
   }))
-  assert.ok(toolEnvironments.hosts().some(h => h.handle === host && !h.local))
+  assert.ok(selection.hosts().some(h => h.handle === host && !h.local))
   const agent = await agentFor(t, boot, 'discovery-on-nonlocal')
   // Seed the same committed selection that the official switch service reads on resume.
   // Do not call set(nonlocal): its remote directory check would require a live transport.
   const selected = { id: host, cwd: '/fixture-only' }
-  agent.session.append('workspace-root/change', { cwd: workingDirectory.get(agent.session), environment: selected })
-  assert.deepEqual(toolEnvironments.selectionOf(agent.session), { host, cwd: selected.cwd })
+  agent.session.append('workspace-root/change', { cwd: workingDirectory.get(agent.session), [targetField]: selected })
+  assert.deepEqual(selection.selectionOf(agent.session), { host, cwd: selected.cwd })
 
   const hidden = 'fixture_hidden_inherited'
   const prepared = new Map()
   t.after(boot.ctx.on('tools/pre-execute', (exec, next) => {
-    if (exec.agent === agent) prepared.set(exec.callId, exec.environment)
+    if (exec.agent === agent) prepared.set(exec.callId, exec[targetField])
     return next()
   }))
   queueResponse({ toolCalls: [
@@ -120,23 +133,25 @@ test('Alpha 4 switch：非本地环境仍可发现和准入，但普通工具不
   assert.deepEqual([...prepared], [['list', undefined], ['search', undefined], ['load', undefined]])
   for (const name of entries) {
     const registered = tools.registered(name, agent)
-    assert.equal(registered.environment, 'independent')
+    assert.equal(registered[targetField], 'independent')
     assert.equal(tools.get(name, agent), registered, 'official switch style leaves independent entries alone')
   }
   assert.equal(namesAt(0).includes(hidden), false)
   assert.ok(namesAt(1).includes(hidden))
-  assert.equal(tools.registered(hidden, agent).environment, undefined, '发现入口不能改变业务工具的执行位置')
+  assert.equal(tools.registered(hidden, agent)[targetField], undefined, '发现入口不能改变业务工具的执行位置')
   assert.equal(resultFor(agent, 'unsupported').isError, true)
-  assert.match(textOf(resultFor(agent, 'unsupported')), /runs only in the local environment.*fixture-memory-only/)
+  assert.match(textOf(resultFor(agent, 'unsupported')), usesHost
+    ? /runs only on the local host.*fixture-memory-only/
+    : /runs only in the local environment.*fixture-memory-only/)
   const events = agent.session.snapshotEvents()
   const deniedCall = events.find(e => e.type === 'tool/call' && e.data.callId === 'unsupported')
   const denied = events.find(e => e.type === 'tool/result' && e.sourceEventSeqs?.includes(deniedCall.seq))
-  assert.equal(denied.data.error.code, 'ENVIRONMENT_UNSUPPORTED')
+  assert.equal(denied.data.error.code, usesHost ? 'HOST_UNSUPPORTED' : 'ENVIRONMENT_UNSUPPORTED')
   assert.equal(store.bodyCount('unsupported'), 0)
   assert.equal(opens, 0)
 })
 
-test('Alpha 4 switch：登记在执行准备后换成同名同 wire 实例仍拒绝；重载和提供方撤权真实生效', switchHost, async t => {
+test('switch：登记在执行准备后换成同名同 wire 实例仍拒绝；重载和提供方撤权真实生效', switchHost, async t => {
   const boot = await setupSwitch(t)
   const { AgentToolRegistry } = await import(dshModule('@deepseek-ai/dsh-tools/pipeline'))
   const { defineTool } = await import(dshModule('@deepseek-ai/dsh-tools'))
