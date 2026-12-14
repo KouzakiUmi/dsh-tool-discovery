@@ -1,7 +1,7 @@
 {
   "name": "dsh-tool-discovery",
   "description": "Progressive tool discovery for DSH: list, search and load tools through session-scoped admission",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "type": "module",
   "packageManager": "pnpm@11.7.0",
   "engines": {
@@ -59,11 +59,11 @@
     "yaml": "2.9.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": ">=0.2.2-rc.1 || >=0.2.3-alpha.3 <0.2.4-0 || 0.3.0-alpha.1 || 0.3.0-rc.1",
-    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.1 || >=0.2.3-alpha.3 <0.2.4-0 || 0.3.0-alpha.1 || 0.3.0-rc.1",
+    "@deepseek-ai/dsh": ">=0.2.2-rc.1 || >=0.2.3-alpha.3 <0.2.4-0 || 0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2",
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.1 || >=0.2.3-alpha.3 <0.2.4-0 || 0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2",
     "@deepseek-ai/schemastery": ">=3.18.5-alpha.1 <4 || >=3.20.0-alpha.2 <3.20.0",
-    "@deepseek-ai/dsh-storage-domain": ">=0.2.2-rc.1 || >=0.2.3-alpha.3 <0.2.4-0 || 0.3.0-alpha.1 || 0.3.0-rc.1",
-    "@deepseek-ai/dsh-home-paths": ">=0.2.2-rc.1 || >=0.2.3-alpha.3 <0.2.4-0 || 0.3.0-alpha.1 || 0.3.0-rc.1"
+    "@deepseek-ai/dsh-storage-domain": ">=0.2.2-rc.1 || >=0.2.3-alpha.3 <0.2.4-0 || 0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2",
+    "@deepseek-ai/dsh-home-paths": ">=0.2.2-rc.1 || >=0.2.3-alpha.3 <0.2.4-0 || 0.3.0-alpha.1 || 0.3.0-rc.1 || 0.3.0-rc.2"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh": {
