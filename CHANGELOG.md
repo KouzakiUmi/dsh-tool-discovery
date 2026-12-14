@@ -23,6 +23,10 @@ Nothing in this file is a product-acceptance statement. For the authoritative pe
 what is verified, what is unverified, and what this version refuses to support — see
 [`plugin/docs/05-current-status.md`](plugin/docs/05-current-status.md).
 
+## [Unreleased]
+
+- Admit DSH `0.3.0-rc.1` in strict npm peer resolution without changing prior 0.2/Alpha.1 ranges, the host installation gate, or discovery/approval behavior.
+
 ## [0.8.2] — 2026-12-13
 
 - Match the Core `0.3.0-alpha.1` execution-host rename on the discovery entries and native switch wrappers: entries declare `independent` execution on both `host` and the legacy `environment`, and switch copies are recognized through `setHosts` or `setEnvironments` without weakening origin, step or digest checks. Added switch, `ask`→`never`, `Auto`+`never` and dual-API regression coverage. Installation still follows `engines.dsh`; this fix does not add `0.3.0-alpha.1` to `dshReleases`.
