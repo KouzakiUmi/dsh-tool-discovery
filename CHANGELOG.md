@@ -23,6 +23,10 @@ Nothing in this file is a product-acceptance statement. For the authoritative pe
 what is verified, what is unverified, and what this version refuses to support — see
 [`plugin/docs/05-current-status.md`](plugin/docs/05-current-status.md).
 
+## [0.8.4] — 2026-12-25
+
+- Keep the DSH host admission floor `>=0.2.2-rc.1`; remove DSH peer upper bounds and admit current 0.4 prereleases for direct npm peer resolution without declaring untested versions verified.
+
 ## [0.8.3] — 2026-12-14
 
 - Admit DSH Core `0.3.0-rc.2` in strict npm peer resolution while retaining earlier prerelease support.

@@ -99,7 +99,7 @@ rules — npm package for Node projects, tag pinning, CLI-vs-Core version caveat
 
 ## Requirements
 
-- DSH Core **`>=0.2.2-rc.1`** — the install-admission range declared by `engines.dsh`.
+- DSH Core **`>=0.2.2-rc.1`** — the lower-only install-admission range declared by `engines.dsh`, including later prereleases under the host evaluator.
   `dshReleases` marks `0.2.2-rc.1` and `0.2.3-alpha.3` as `compatible` and lists versions before `0.2.2-rc.1` as `incompatible`;
   later 0.2.2 versions are not individually verified and may fail at runtime if contracts
   change. The matrix and one-time Profile record are in

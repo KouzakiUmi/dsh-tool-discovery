@@ -15,7 +15,7 @@ manifest 声明不证明某次包载荷已经发布、安装或生效。STORE �
 
 ## 2. 兼容矩阵（manifest 声明）
 
-当前 `engines.dsh` 为 `>=0.2.2-rc.1`；`dsh.compatibility.dshReleases` 显式列出：
+当前 `engines.dsh` 为 `>=0.2.2-rc.1`，无上限；宿主判定包括预发布版。直接 npm peer 解析默认不接纳不同版本元组的预发布版，已发布元组单独保留无上限的下界分支，不作为宿主逐版门禁；`dsh.compatibility.dshReleases` 显式列出：
 
 | DSH Core | 声明 |
 |---|---|
