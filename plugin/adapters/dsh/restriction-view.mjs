@@ -4,6 +4,19 @@
 // to inspect the registry: other plugins' restrictions must remain effective.
 import { DomainError } from '../../domain/index.mjs';
 
+// Contribution-style registries resolve registrations apart from the root entries:
+// Core 0.4 names that read `getRegistration`, the 0.2.3 Alpha line `registered`.
+// Older hosts (0.2.2) expose `view()` / `selectExecutor()` and answer through `get()`.
+function registrationReaderOf(tools) {
+  if (typeof tools?.getRegistration === 'function') return 'getRegistration';
+  if (typeof tools?.registered === 'function') return 'registered';
+  return null;
+}
+
+export function isContributionRegistry(tools) {
+  return registrationReaderOf(tools) !== null;
+}
+
 // These private APIs are required before installing any provider-owned hooks.
 export function assertRestrictionHost(tools, log = () => {}) {
   const required = {
@@ -11,7 +24,7 @@ export function assertRestrictionHost(tools, log = () => {}) {
     'layers.peek': tools?.layers?.peek,
     'layers.global.tools.entries': tools?.layers?.global?.tools?.entries,
     restrict: tools?.restrict,
-    ...(typeof tools?.registered === 'function' ? {
+    ...(isContributionRegistry(tools) ? {
       'layers.global.candidates': tools?.layers?.global?.candidates,
       'layers.global.includes.isEmpty': tools?.layers?.global?.includes?.isEmpty,
       names: tools?.names,
@@ -26,21 +39,22 @@ export function assertRestrictionHost(tools, log = () => {}) {
 }
 
 export function registeredTool(tools, name, scope) {
-  return typeof tools.registered === 'function' ? tools.registered(name, scope) : tools.get(name, scope);
+  const reader = registrationReaderOf(tools);
+  return reader === null ? tools.get(name, scope) : tools[reader](name, scope);
 }
 
 export function restrictableToolNames(tools, scope) {
-  return typeof tools.registered === 'function' ? tools.names(scope).restrictable : tools.view(scope)?.restrictableNames;
+  return isContributionRegistry(tools) ? tools.names(scope).restrictable : tools.view(scope)?.restrictableNames;
 }
 
 export function toolView(tools, scope) {
-  if (typeof tools.registered !== 'function') return tools.view(scope);
+  if (!isContributionRegistry(tools)) return tools.view(scope);
   return registryView(tools, scope, new Set());
 }
 
 export function viewWithoutRestriction(tools, scope, ignoredRestriction) {
   const ignored = ignoredRestriction instanceof Set ? ignoredRestriction : new Set([ignoredRestriction]);
-  if (typeof tools?.registered === 'function') return registryView(tools, scope, ignored);
+  if (isContributionRegistry(tools)) return registryView(tools, scope, ignored);
   const layers = tools?.layers;
   if (typeof layers?.chainLayers !== 'function' || typeof layers?.peek !== 'function'
     || typeof layers?.global?.tools?.entries !== 'function') {
@@ -83,7 +97,7 @@ export function viewWithoutRestriction(tools, scope, ignoredRestriction) {
   return { visible, registrations, knownNames, restrictableNames };
 }
 
-// Alpha 3 roots expose entries, while restrictions apply only to contributions.
+// Contribution registries' roots expose entries, while restrictions apply only to contributions.
 // Use the host's candidate resolution (including live inclusions and shadowing).
 // An ambiguous name has no single resolvable definition and stays out of the catalog.
 function registryView(tools, scope, ignored) {

@@ -24,8 +24,9 @@ manifest 声明不证明某次包载荷已经发布、安装或生效。STORE �
 | `0.2.1-alpha.2` | `incompatible` |
 | `0.2.2-rc.1` | `compatible` |
 | `0.2.3-alpha.3` | `compatible` |
+| `0.4.0-alpha.1` | `compatible` |
 
-上述更旧版本不在本版支持范围。安装准入范围、逐版本声明与实测是不同事实；已实测 `0.2.2-rc.1` 和 `0.2.3-alpha.3`。具体已执行测试与未覆盖项见 [05](<05-current-status.md>)。
+上述更旧版本不在本版支持范围。安装准入范围、逐版本声明与实测是不同事实；已实测 `0.2.2-rc.1`、`0.2.3-alpha.3` 和 `0.4.0-alpha.1`。具体已执行测试与未覆盖项见 [05](<05-current-status.md>)。
 
 Node 的 `engines.node` 为 `^22.19.0 || >=24.0.0`；宿主 peer 范围以 manifest 为准。不同操作系统、宿主形态、真实 provider、GUI 和目标 Profile 均须分别取证。
 

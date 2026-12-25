@@ -8,17 +8,24 @@ import { executeToolCall, forkServices } from './harness.mjs'
 import { setup, agentFor, turn, call, queueResponse, store, namesAt, resultFor, textOf, entries } from './rc1-helpers.mjs'
 
 const isRc1 = dshPackageJson('@deepseek-ai/dsh-tools').version === '0.2.2-rc.1'
+// Core 0.4 把 switch 样式移进 exec-host-policy；更早的版本各自带一个 switch 插件。
+const usesPolicy = hasDshModule('@deepseek-ai/dsh-exec-host-policy')
 const usesHost = hasDshModule('@deepseek-ai/dsh-tool-exec-host')
-const switchHost = { skip: !usesHost && !hasDshModule('@deepseek-ai/dsh-tool-environment') }
-const targetField = usesHost ? 'host' : 'environment'
-const toolService = usesHost ? 'toolExecHosts' : 'toolEnvironments'
+const hostNamed = usesPolicy || usesHost
+const switchHost = { skip: !hostNamed && !hasDshModule('@deepseek-ai/dsh-tool-environment') }
+const targetField = hostNamed ? 'host' : 'environment'
+const toolService = usesPolicy ? 'execHostPolicy' : usesHost ? 'toolExecHosts' : 'toolEnvironments'
+const registrationOf = (tools, name, agent) => typeof tools.getRegistration === 'function'
+  ? tools.getRegistration(name, agent)
+  : tools.registered(name, agent)
 async function setupSwitch(t) {
   const tmpRoot = makeTmpRoot('environment-binding')
-  const module = usesHost ? 'exec-host' : 'environment'
+  const module = hostNamed ? 'exec-host' : 'environment'
+  const policy = usesPolicy ? 'exec-host-policy' : `tool-${module}`
   const boot = await setup(t, { tmpRoot, extraServices: [
     ...forkServices(tmpRoot).slice(0, 3), // sandbox/本地文件系统/工作目录
     { id: module, name: `@deepseek-ai/dsh-${module}` },
-    { id: `tool-${module}`, name: `@deepseek-ai/dsh-tool-${module}`, config: { style: 'switch' } },
+    { id: policy, name: `@deepseek-ai/dsh-${policy}`, config: { style: 'switch' } },
   ] })
   assert.ok(boot.ctx.get(toolService), '官方 switch 插件必须已激活')
   return boot
@@ -77,7 +84,7 @@ test('switch：普通工具未准入和同响应都不执行；下一请求执�
   }
   assert.match(textOf(resultFor(agent, 'same-own')), /loaded during this request/)
   assert.match(textOf(resultFor(agent, 'invalid-args')), /text/)
-  const registered = boot.ctx.tools.registered(hidden, agent)
+  const registered = registrationOf(boot.ctx.tools, hidden, agent)
   const offered = boot.ctx.tools.get(hidden, agent)
   assert.equal(registered[targetField], undefined, '普通工具没有声明执行位置')
   assert.notEqual(offered, registered)
@@ -94,20 +101,25 @@ test('switch：普通工具未准入和同响应都不执行；下一请求执�
 test('switch：非本地环境仍可发现和准入，但普通工具不能因此在该环境执行', switchHost, async t => {
   const boot = await setupSwitch(t)
   const { workingDirectory, tools } = boot.ctx
-  const hosts = boot.ctx.get(usesHost ? 'execHosts' : 'environments')
+  const hosts = boot.ctx.get(hostNamed ? 'execHosts' : 'environments')
   const selection = boot.ctx.get(toolService)
   const host = hosts.handle('fixture-memory-only')
   let opens = 0
   t.after(hosts.register({ handle: host, displayName: 'In-memory fixture' }, {
     async open() { opens++; throw new Error('This fixture provides no transport') },
   }))
-  assert.ok(selection.hosts().some(h => h.handle === host && !h.local))
+  if (!usesPolicy) assert.ok(selection.hosts().some(h => h.handle === host && !h.local))
   const agent = await agentFor(t, boot, 'discovery-on-nonlocal')
   // Seed the same committed selection that the official switch service reads on resume.
   // Do not call set(nonlocal): its remote directory check would require a live transport.
   const selected = { id: host, cwd: '/fixture-only' }
+  const machine = { kind: 'exec-host', ...selected }
+  if (usesPolicy) selection.setAllowedHosts(agent.session, [machine])
   agent.session.append('workspace-root/change', { cwd: workingDirectory.get(agent.session), [targetField]: selected })
-  assert.deepEqual(selection.selectionOf(agent.session), { host, cwd: selected.cwd })
+  assert.deepEqual(
+    usesPolicy ? selection.currentHost(agent.session) : selection.selectionOf(agent.session),
+    usesPolicy ? machine : { host, cwd: selected.cwd },
+  )
 
   const hidden = 'fixture_hidden_inherited'
   const prepared = new Map()
@@ -132,21 +144,21 @@ test('switch：非本地环境仍可发现和准入，但普通工具不能因�
   assert.ok(boot.ctx.get('progressiveDiscovery').tracker.get(agent.session.id, hidden))
   assert.deepEqual([...prepared], [['list', undefined], ['search', undefined], ['load', undefined]])
   for (const name of entries) {
-    const registered = tools.registered(name, agent)
+    const registered = registrationOf(tools, name, agent)
     assert.equal(registered[targetField], 'independent')
     assert.equal(tools.get(name, agent), registered, 'official switch style leaves independent entries alone')
   }
   assert.equal(namesAt(0).includes(hidden), false)
   assert.ok(namesAt(1).includes(hidden))
-  assert.equal(tools.registered(hidden, agent)[targetField], undefined, '发现入口不能改变业务工具的执行位置')
+  assert.equal(registrationOf(tools, hidden, agent)[targetField], undefined, '发现入口不能改变业务工具的执行位置')
   assert.equal(resultFor(agent, 'unsupported').isError, true)
-  assert.match(textOf(resultFor(agent, 'unsupported')), usesHost
+  assert.match(textOf(resultFor(agent, 'unsupported')), hostNamed
     ? /runs only on the local host.*fixture-memory-only/
     : /runs only in the local environment.*fixture-memory-only/)
   const events = agent.session.snapshotEvents()
   const deniedCall = events.find(e => e.type === 'tool/call' && e.data.callId === 'unsupported')
   const denied = events.find(e => e.type === 'tool/result' && e.sourceEventSeqs?.includes(deniedCall.seq))
-  assert.equal(denied.data.error.code, usesHost ? 'HOST_UNSUPPORTED' : 'ENVIRONMENT_UNSUPPORTED')
+  assert.equal(denied.data.error.code, hostNamed ? 'HOST_UNSUPPORTED' : 'ENVIRONMENT_UNSUPPORTED')
   assert.equal(store.bodyCount('unsupported'), 0)
   assert.equal(opens, 0)
 })

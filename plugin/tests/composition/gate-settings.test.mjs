@@ -118,7 +118,7 @@ function compactionServices(auto) {
   return [
     { id: 'token-meter', name: '@deepseek-ai/dsh-token-meter', config: {} },
     { id: 'compaction-basic', name: '@deepseek-ai/dsh-compaction-basic', config: {
-      auto, thresholdRatio: 0.01, retainTokens: 128, headroomTokens: 1024, maxTokens: 256, compactionRetries: 0,
+      auto, thresholdRatio: 0.01, retainTokens: 128, headroomTokens: 1024, maxTokens: 256,
     } },
   ];
 }

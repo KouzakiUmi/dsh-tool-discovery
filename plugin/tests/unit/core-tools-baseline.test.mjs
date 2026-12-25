@@ -17,9 +17,20 @@ const RC1_RETAINED = [
   'propose_action', 'spawn_teammate', 'working_directory',
 ]
 
-test('CTB1: 并集基线共 76 项（Alpha 3 的 70 项 + rc.1 保留 6 项）且无重复', () => {
-  assert.equal(CORE_TOOL_NAMES.length, 76)
+// Core 0.4.0-alpha.1 的官方 IM bundle。
+const CORE04_ADDITIONS = [
+  'im_history', 'im_members', 'im_read', 'im_read_file', 'im_read_image', 'im_reply', 'im_send', 'im_send_file',
+]
+
+test('CTB1: 并集基线共 84 项（此前 76 项 + 0.4 的 8 项）且无重复', () => {
+  assert.equal(CORE_TOOL_NAMES.length, 84)
   assert.equal(new Set(CORE_TOOL_NAMES).size, CORE_TOOL_NAMES.length)
+})
+
+test('CTB4: 0.4 的 IM 工具在基线中，主机切换工具不默认常驻', () => {
+  const names = new Set(CORE_TOOL_NAMES)
+  for (const name of CORE04_ADDITIONS) assert.ok(names.has(name), name)
+  for (const name of ['change_host', 'list_host']) assert.equal(names.has(name), false, name)
 })
 
 test('CTB2: Alpha 3 新增/改名的 14 个工具都在基线中', () => {

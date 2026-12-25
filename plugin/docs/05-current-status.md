@@ -4,6 +4,18 @@
 现行行为见 [00 当前实现契约](<00-current-contract.md>)，验收判据见 [03](<03-implementation-and-acceptance.md>)。
 本文不登记未经重新核验的远端最新发布、STORE 收录或在线安装状态。
 
+## 0.4.0-alpha.1 适配验收（2026-12-25，manifest 0.8.5）
+
+锚点为本机 DSH NEXT `app.asar` 解包到 `.probe/install-root-040a1`（Core `0.4.0-alpha.1`，Node `v24.22.3`），另向锚点放入测试用 `react-reconciler@0.34.0` 与 `scheduler@0.28.0`。真实宿主服务 + mock provider + 测试私有存储。
+
+| 执行 | 结果 |
+|---|---|
+| `npm test` | 537/537 通过 |
+| `npm run test:composition` | 103 通过、0 失败、2 跳过（仅 0.2.2 的旧 PTC executor 用例），含真实 `run_code` worker 与 `exec-host-policy` switch 样式 |
+| `npm run check` | 通过 |
+
+未覆盖：真实 provider、在线 GUI、Profile 安装、更旧宿主的复跑（本机无其锚点）、`check:quality`（私有样本不在检出）。
+
 ## 0. 状态口径
 
 “实现存在”“测试通过”“非作者有限核验”“完整产品验收”“分发”“安装生效”是不同结论。

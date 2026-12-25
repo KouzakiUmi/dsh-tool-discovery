@@ -15,7 +15,7 @@
 //     session 级事实，agent 级掩码在 mask.mjs。
 import { createDiscoveryEngine, createText, CORE_TOOL_NAMES, DomainError, PROTOCOL_VERSION } from '../../domain/index.mjs';
 import { resolveAlwaysVisible } from './config.mjs';
-import { toolView, viewWithoutRestriction } from './restriction-view.mjs';
+import { isContributionRegistry, toolView, viewWithoutRestriction } from './restriction-view.mjs';
 
 /**
  * @param {{ctx:any, registry:any, config:any, clock:any, random:any, log?:Function,
@@ -331,10 +331,10 @@ export function createLifecycle(deps) {
     });
   }
 
-  // Alpha 3 includes can change their per-agent entries without emitting tools/change.
+  // Included registries can change their per-agent entries without emitting tools/change.
   // Sample only this agent and keep catalog generations stable when bindings are unchanged.
   function refreshIncludedTools(runtime) {
-    if (!runtime || typeof ctx.tools.registered !== 'function') return;
+    if (!runtime || !isContributionRegistry(ctx.tools)) return;
     const { layers } = ctx.tools;
     if ([layers.global, ...layers.chainLayers(runtime.agentScope)].some(layer => !layer.includes.isEmpty())) {
       refreshRuntime(runtime, true);

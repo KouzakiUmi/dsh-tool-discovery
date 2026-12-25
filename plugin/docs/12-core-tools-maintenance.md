@@ -54,7 +54,11 @@ node scripts/check-core-tools.mjs --inventory audited-core-tools.json
 它支持字面注册、`config.toolName` 的 zod 默认值（含 `z.string().min(1).default(...)` 等链式校验）与同文件常量；将条件注册、无法解析的声明与同名候选列为需要核验的项目；`--include-external` 将其他包的候选单独列入 `nonCore`。
 候选清单标为 `complete: false`。核对实际注册、处理遗漏和同名冲突后，另存为已核验清单并交给检查器。
 
-### 3.1 当前已核验基线（2026-12-02）
+### 3.1 当前已核验基线（2026-12-25）
+
+Core `0.4.0-alpha.1`（DSH NEXT 解包锚点，41 个 patch 文件并集）相对此前的 76 项新增 10 个静态候选。官方 IM bundle 的 8 个 `im_*` 并入基线，共 84 项；`change_host`/`list_host`（`exec-host-policy`，默认不启用）按下文 Alpha 4 的同一理由不并入。此版本未提供的 8 个旧名按跨版本保留。
+
+历史基线（2026-12-02）：
 
 - Core `0.2.3-alpha.3`（DSH NEXT `2.0.25-next` 解包锚点），34 个 patch 文件并集。
 - `CORE_TOOL_NAMES` 共 76 项，是受支持宿主的并集：Alpha 3 的 70 项，加上 rc.1 仍注册、Alpha 3 已无注册的 6 项（`cordis_inspect_list`/`cordis_inspect_query`/`create_worktree`/`propose_action`/`spawn_teammate`/`working_directory`）。多出的名字在 Alpha 3 上不会被投影。

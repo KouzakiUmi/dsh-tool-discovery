@@ -23,6 +23,12 @@ Nothing in this file is a product-acceptance statement. For the authoritative pe
 what is verified, what is unverified, and what this version refuses to support — see
 [`plugin/docs/05-current-status.md`](plugin/docs/05-current-status.md).
 
+## [0.8.5] — 2026-12-25
+
+- Restore activation on DSH Core `0.4.0-alpha.1`: the registry renamed `registered()` to `getRegistration()`, so 0.8.4 refused to start with `Provider-owned tool registry APIs are unavailable: selectExecutor, view`.
+- Add the eight `im_*` tools of the official IM bundle to the core tool baseline. `change_host` and `list_host` stay outside the default list.
+- Declare `0.4.0-alpha.1` as `compatible` in `dshReleases`, verified by the composition suite with a mock provider.
+
 ## [0.8.4] — 2026-12-25
 
 - Keep the DSH host admission floor `>=0.2.2-rc.1`; remove DSH peer upper bounds and admit current 0.4 prereleases for direct npm peer resolution without declaring untested versions verified.

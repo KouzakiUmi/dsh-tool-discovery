@@ -15,7 +15,7 @@
 //   * 停用场景（绑定 preset 在 disabledPresets 里）：本插件不增加任何准入拒绝，
 //     只拦发现入口——它们已被掩码移出可见面，猜名调用同样不可派发。
 import { ENTRY_TOOL_NAMES, CORE_TOOL_NAMES } from '../../domain/index.mjs';
-import { registeredTool, restrictableToolNames, toolView } from './restriction-view.mjs';
+import { isContributionRegistry, registeredTool, restrictableToolNames, toolView } from './restriction-view.mjs';
 
 /**
  * @param {{ctx:any, lifecycle:any, registry:any, tracker:any,
@@ -141,7 +141,7 @@ export function createGuard(deps) {
     // The registry distinguishes a current PTC binding from a native root entry
     // (which an environment can wrap). Neither replaces the step admission above.
     if (!entry || entry.schemaDigest !== admission.schemaDigest
-      || (typeof ctx.tools.registered === 'function' && !registry.matchesBinding(agent, entry, exec.definition, exec.toolStep))) {
+      || (isContributionRegistry(ctx.tools) && !registry.matchesBinding(agent, entry, exec.definition, exec.toolStep))) {
       log('guard:definition-changed', { sessionId, name });
       return denyReasons.definitionChanged(name);
     }

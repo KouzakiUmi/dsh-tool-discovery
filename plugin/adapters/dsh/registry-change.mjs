@@ -3,6 +3,7 @@
 // wire 摘要与 registry.mjs 的绑定代次共用 DEFINITION_DIGESTS 缓存：一次
 // tools/change 不再对同一批 definition 序列化+哈希两遍。
 import { digestOfDefinition } from './registry.mjs';
+import { isContributionRegistry } from './restriction-view.mjs';
 
 /**
  * 把 ignoredFilters() 的返回值归一成 Set。
@@ -35,7 +36,7 @@ export function createRegistryChangeTracker(tools, ignoredFilters = () => new Se
       const rows = [];
       for (const layer of [tools.layers.global, ...tools.layers.scoped.values()]) {
         for (const [name, registration] of layer.tools.entries()) {
-          const definition = typeof tools.registered === 'function' ? registration : registration.definition;
+          const definition = isContributionRegistry(tools) ? registration : registration.definition;
           rows.push(['tool', id(layer), name, id(registration), id(definition), id(registration.when), digestOfDefinition(definition)]);
         }
         for (const source of layer.includes?.values() ?? []) rows.push(['include', id(layer), id(source)]);

@@ -18,6 +18,10 @@
 //     跨平台并集保留；未挂载的 dsh-tool-str-replace-editor 与默认 disabled 的
 //     session_send_message 不计入。
 //
+// 0.4.0-alpha.1（2026-12-25，41 个 patch 文件并集）：新增官方 IM bundle 的 8 项 `im_*`。
+// `change_host`/`list_host`（exec-host-policy，默认不启用）属于切换执行主机的可选操作，
+// 不并入默认常驻名单。
+//
 // 维护约定：Core 升版须核验并按差集更新此名单及派生依据；离线检查与动态贡献边界见
 // plugin/docs/12-core-tools-maintenance.md，不能仅更新 peer 范围。
 //
@@ -67,6 +71,8 @@ export const CORE_TOOL_NAMES = Object.freeze([
   'ralph',
   // integrations
   'list_mcp_resource_templates', 'list_mcp_resources', 'read_mcp_resource',
+  // 官方 IM bundle（0.4）：机器人会话靠这些工具读写消息。
+  'im_history', 'im_members', 'im_read', 'im_read_file', 'im_read_image', 'im_reply', 'im_send', 'im_send_file',
   // rc.1 兼容保留：Alpha 3 已无这些注册，但 0.2.2-rc.1 仍是受支持宿主。
   // 多出的名字在 Alpha 3 / 其它宿主上不会被投影，因此并集是安全的。
   'cordis_inspect_list', 'cordis_inspect_query', 'create_worktree',

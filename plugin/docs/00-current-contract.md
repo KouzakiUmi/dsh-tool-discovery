@@ -10,7 +10,7 @@
 
 - 原生模式首轮保留三个发现入口与初始工具；类别卡是 `tool_list {}` 的分页结果，不预加到首轮提示。宿主当前 scope 自注册工具及历史声明的例外见下文。
 - **准入（admission）是按需披露与执行的共同事实源**：`tool_load` 后新工具下一步可用，会话记住选择。宿主撤权、下架、换版让旧准入失效，历史声明不构成执行权。own-scope 即使已披露，同响应的新 load 也不能追认执行。
-- Native 与 PTC 共用工具贡献层的掩码。0.2.2 通过 `view()` 读取可见定义，0.2.3-alpha.3 从注册表读取；Native 将获准的贡献作为直接工具，TypeScript PTC 将其作为 `run_code` SDK 绑定。Alpha 3 的准入快照使用宿主的 `toolStep`，旧宿主仍使用 `toolSet`。
+- Native 与 PTC 共用工具贡献层的掩码。0.2.2 通过 `view()` 读取可见定义，0.2.3-alpha.3 与 0.4.0-alpha.1 从注册表读取；Native 将获准的贡献作为直接工具，TypeScript PTC 将其作为 `run_code` SDK 绑定。Alpha 3 的准入快照使用宿主的 `toolStep`，旧宿主仍使用 `toolSet`。
 - 一个会话按 agent 建 runtime；runtime 在宿主 await 的 `agent/created` 内同步建立（含目录快照与初始掩码）。不承诺同会话多 agent 并发隔离，也不承诺无停顿热替换的原子派发绑定。
 - admission 在 `storageDomain` 服务可用时持久化（best-effort）：服务缺席、打不开或读写失败退化为纯内存，不阻断会话。resume 按 `schemaDigest` 与当前目录逐名对齐，不符的 durable 行丢弃、不落 selected。
 
