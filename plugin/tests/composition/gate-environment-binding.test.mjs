@@ -114,7 +114,10 @@ test('switch：非本地环境仍可发现和准入，但普通工具不能因�
   // Do not call set(nonlocal): its remote directory check would require a live transport.
   const selected = { id: host, cwd: '/fixture-only' }
   const machine = { kind: 'exec-host', ...selected }
-  if (usesPolicy) selection.setAllowedHosts(agent.session, [machine])
+  if (usesPolicy) {
+    selection.setAllowedHosts(agent.session, [machine])
+    assert.deepEqual(selection.allowedHosts(agent.session), [machine])
+  }
   agent.session.append('workspace-root/change', { cwd: workingDirectory.get(agent.session), [targetField]: selected })
   assert.deepEqual(
     usesPolicy ? selection.currentHost(agent.session) : selection.selectionOf(agent.session),

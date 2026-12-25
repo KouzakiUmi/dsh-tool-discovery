@@ -56,7 +56,7 @@ node scripts/check-core-tools.mjs --inventory audited-core-tools.json
 
 ### 3.1 当前已核验基线（2026-12-25）
 
-Core `0.4.0-alpha.1`（DSH NEXT 解包锚点，41 个 patch 文件并集）相对此前的 76 项新增 10 个静态候选。官方 IM bundle 的 8 个 `im_*` 并入基线，共 84 项；`change_host`/`list_host`（`exec-host-policy`，默认不启用）按下文 Alpha 4 的同一理由不并入。此版本未提供的 8 个旧名按跨版本保留。
+Core `0.4.0-alpha.1`（DSH NEXT 解包锚点，41 个 patch 文件并集）相对此前的 76 项新增 10 个静态候选。官方 IM bundle 的 8 个 `im_*` 并入基线，共 84 项；`change_host`/`list_host` 由远程执行主机 bundle（默认未启用）的 `switch` 样式注册，单机会话由宿主隐藏；切换执行主机不作为默认常驻权限，多主机会话须经 `tool_load`。此版本未提供的 8 个旧名按跨版本保留。
 
 历史基线（2026-12-02）：
 

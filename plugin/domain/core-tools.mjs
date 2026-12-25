@@ -19,8 +19,8 @@
 //     session_send_message 不计入。
 //
 // 0.4.0-alpha.1（2026-12-25，41 个 patch 文件并集）：新增官方 IM bundle 的 8 项 `im_*`。
-// `change_host`/`list_host`（exec-host-policy，默认不启用）属于切换执行主机的可选操作，
-// 不并入默认常驻名单。
+// `change_host`/`list_host` 由远程执行主机 bundle 的 switch 样式注册（单机会话由宿主隐藏），
+// 多主机会话须经 tool_load 准入，不并入默认常驻名单。
 //
 // 维护约定：Core 升版须核验并按差集更新此名单及派生依据；离线检查与动态贡献边界见
 // plugin/docs/12-core-tools-maintenance.md，不能仅更新 peer 范围。
