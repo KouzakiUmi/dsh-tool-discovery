@@ -305,8 +305,20 @@ export function createLifecycle(deps) {
     }
   }
 
+  // 会话卸载时宿主先拆 agent scope（逐项注销其工具并广播 tools/change），之后才发 session/disposed。
+  // 拆除中的 agent 只看得到残缺目录：据此刷新会撤销仍然有效的准入，换掩码也会失败。
+  function agentUnloading(agentScope) {
+    try {
+      agentScope?.ctx?.fiber?.assertActive?.();
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
   /** 单个会话的目录重算子过程（供 onRegistryChange 逐会话隔离调用）。 */
   function refreshRuntime(runtime, onlyIfChanged = false) {
+    if (agentUnloading(runtime.agentScope)) return;
     const view = registry.bindingsFor(runtime.agentScope, catalogViewFor(runtime.agentScope));
     const diff = registry.diffAgainst(runtime.agentScope, view.bindings);
     if (onlyIfChanged && diff.added.length === 0 && diff.removed.length === 0 && diff.changed.length === 0) return;

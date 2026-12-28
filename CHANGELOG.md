@@ -23,6 +23,11 @@ Nothing in this file is a product-acceptance statement. For the authoritative pe
 what is verified, what is unverified, and what this version refuses to support — see
 [`plugin/docs/05-current-status.md`](plugin/docs/05-current-status.md).
 
+## [0.8.6] — 2026-12-28
+
+- Keep admissions of agent-scope tools when a Session unloads. The host tears down the agent scope before it emits `session/disposed`; the plugin refreshed from that partial view, revoked the admissions and logged `mask:update-failed`, so a resumed Session had to run `tool_load` again.
+- Declare DSH Core `0.4.0-rc.1` as `compatible` in `dshReleases`, verified by the composition suite with a mock provider.
+
 ## [0.8.5] — 2026-12-25
 
 - Restore activation on DSH Core `0.4.0-alpha.1`: the registry renamed `registered()` to `getRegistration()`, so 0.8.4 refused to start with `Provider-owned tool registry APIs are unavailable: selectExecutor, view`.

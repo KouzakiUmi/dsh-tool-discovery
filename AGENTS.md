@@ -15,12 +15,13 @@
 - volatile 配置热改的唯一同步点是 **`loader/volatile-update`**：宿主的 volatile 写入不重挂载插件，只原地更新引用并 emit 该事件；而 `agent/pre-step` 在本步 `tools.resolve()`/`systemPrompt.assemble()` **之后**才触发，只靠它重算会让该步的声明、toolSet 与 guard 三套状态撕裂（停用切换会死锁）。可热改字段：`alwaysVisible`、`initialToolsEnabled`、`alwaysAllowPresetTools`、`gateOwnScopeTools`、`disabledPresets`、`tolerantLoadProtected`、`respectAlwaysVisible`、`budgets`、`locale`（重建入口 definition）、`categoryConfig`；`frameworkRetained` 保持非 volatile（只读，经 volatile 节点 meta 通道下发）。宿主在 apply 前已按 schema 解析，`validateConfig` 必须解包这些字段的 `{get()}` 引用。
 - admission 由 `storageDomain` 服务持久化（best-effort）：按会话完整快照，rc.1 撤空用 `table.delete()`；晚 seed 合并本地 touched/撤销墓碑，排队写入等待 open，卸载排空写链再 close。持续 I/O 错误不能承诺撤权跨重启已落盘。resume 按会话重读，按名字、toolId 归属与 schemaDigest 对齐，不符丢弃；创建即 ready。
 - 执行门禁只增拒绝：admitted 且 digest 与当前目录一致才放行；目录外且 non-restrictable 的 own-scope 名字放行（宿主语义兜底）。入口名被同名覆盖即拒绝该名执行。runtime 缺失（异常态，如 warmup 失败）时对**不可遮**的 own-scope 名字 fail-closed——它们是宿主遮不住、只能靠准入拦的那一面。
+- 会话卸载时宿主先拆 agent scope（逐项注销并广播 `tools/change`），之后才发 `session/disposed`。卸载中的 agent 只看得到残缺目录，lifecycle 跳过它的目录刷新，准入留给下次恢复。
 - 目录边界隔离畸形定义：宿主 `register()` 接受 `parameters` 非普通对象的定义，domain 会拒绝；适配层在 registry 处跳过并记一次日志，`onRegistryChange` 逐会话隔离，避免一个坏绑定让所有新会话建不起来、并中断刷新链。
 - 输入形状判定只保留一套口径：字段按"是否给出有效值"判定（空数组、纯空白字符串不算给出；候选 `revision` 的 `null`/空串不算断言），协议校验与执行门禁共用同一判定。
 
 ## 宿主版本兼容
 
-只支持 DSH Core `0.2.2-rc.1` 及以上（`engines.dsh >=0.2.2-rc.1`，`dshReleases` 中 rc.1、`0.2.3-alpha.3` 与 `0.4.0-alpha.1` 为 `compatible`，更旧版 `incompatible`）。不恢复 rc.1 以前的投影层；保留受支持版本之间的 registry 与会话服务适配：
+只支持 DSH Core `0.2.2-rc.1` 及以上（`engines.dsh >=0.2.2-rc.1`，`dshReleases` 中 `0.2.2-rc.1`、`0.2.3-alpha.3`、`0.4.0-alpha.1` 与 `0.4.0-rc.1` 为 `compatible`，更旧版 `incompatible`）。不恢复 rc.1 以前的投影层；保留受支持版本之间的 registry 与会话服务适配：
 
 - 注册表读取按能力识别：Core 0.4 为 `getRegistration`，0.2.3 Alpha 为 `registered`，0.2.2 为 `view()`/`selectExecutor`（见 `restriction-view.mjs`）。这些是宿主私有面，升版先跑组合测试。
 - 0.4 的 `exec-host-policy` 只有默认的 `switch` 样式经过验证；`parameter` 样式改写参数表，已准入工具会被门禁拒绝；`prefix` 样式派生的 `<host>_<tool>` 名字不在受控目录内。
@@ -42,7 +43,7 @@
 - 单测：`npm test`；组合：`npm run test:composition`；一致性：`npm run check`；质量数据集：`npm run check:quality`。
 - 核心工具基线跟版：`node scripts/scan-core-tools.mjs --root <已核验的解包安装根> [--out <候选清单.json>]`，只报告静态候选与差异；按实际注册核验后再更新 `plugin/domain/core-tools.mjs`；契约见 `plugin/docs/12-core-tools-maintenance.md`。名单是受支持宿主的并集：升级时保留仍受支持旧宿主独有的名字，新宿主不会投影不存在的名字。
 - 组合测试使用真实公共 DSH 服务、mock provider 和测试自有临时存储，不操作用户 profile 或真实模型。
-- 宿主解析锚点优先由 `DSH_INSTALL_ROOT` 指定；未指定时自动选择 `.probe/install-root-*` 中 Core 版本最高的完整解包锚点。当前 Alpha 3 私有锚点为 `.probe/install-root-alpha3`；测试依赖必须来自已核实的安装。
+- 宿主解析锚点优先由 `DSH_INSTALL_ROOT` 指定；未指定时自动选择 `.probe/install-root-*` 中 Core 版本最高的完整解包锚点。本机私有锚点为 `.probe/install-root-040a1` 与 `.probe/install-root-040rc1`，升版时两边都跑；测试依赖必须来自已核实的安装。
 - 类型、静态检查、单测、组合、GUI 和真实 provider 验证分别报告；测试通过不代表全版本兼容或安装生效。
 
 ## 维护边界

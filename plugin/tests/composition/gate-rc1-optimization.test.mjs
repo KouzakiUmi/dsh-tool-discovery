@@ -88,6 +88,27 @@ test('rc.1 optimization: disposed session resumes admission in same activation',
   assert.equal(store.bodyCount('resume-use'), 1);
 });
 
+// 宿主卸载会话时先拆 agent scope（逐项注销并广播 tools/change），之后才发 session/disposed。
+test('rc.1 optimization: session unload keeps own-scope admission for resume', async t => {
+  const boot = await setup(t), sessionId = 'opt-unload-own', name = 'fixture_hidden_scope';
+  const agentOptions = { provider: 'fixture-mock', model: 'fixture-model' };
+  const service = boot.ctx.get('progressiveDiscovery');
+  const first = await boot.ctx.agents.create({ sessionId, agentOptions, meta: { cwd: boot.tmpRoot } });
+  t.after(() => first.dispose());
+  queueResponse({ toolCalls: [call('load-own', 'tool_load', { names: [name] })] });
+  queueResponse({ text: 'loaded' });
+  await turn(first.agent);
+  await first.dispose();
+  await service.tracker.drain();
+
+  const reopened = await boot.ctx.agents.resume({ resumeSessionId: sessionId, agentOptions });
+  t.after(() => reopened.dispose());
+  assert.ok(service.tracker.get(sessionId, name));
+  const result = await executeToolCall(boot.ctx, { agent: reopened.agent, name, arguments: { text: 'yes' }, callId: 'own-after-resume', signal: new AbortController().signal });
+  assert.equal(result.isError, false);
+  assert.equal(store.bodyCount('own-after-resume'), 1);
+});
+
 test('会话恢复时同名同 schema 的归属从全局变为自注册覆盖：不继承旧准入，重新加载可用', async t => {
   const boot = await setup(t), sessionId = 'opt-resume-owner-change', name = 'resume_owner_fixture';
   const agentOptions = { provider: 'fixture-mock', model: 'fixture-model' };

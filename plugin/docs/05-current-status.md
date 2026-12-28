@@ -4,6 +4,19 @@
 现行行为见 [00 当前实现契约](<00-current-contract.md>)，验收判据见 [03](<03-implementation-and-acceptance.md>)。
 本文不登记未经重新核验的远端最新发布、STORE 收录或在线安装状态。
 
+## 0.4.0-rc.1 复查（2026-12-28，manifest 0.8.6）
+
+锚点为本机 DSH NEXT 的 `app.asar` 解包到 `.probe/install-root-040rc1`（Core `0.4.0-rc.1`），另放入测试用 `react-reconciler@0.34.0` 与 `scheduler@0.28.0`。
+
+相对 alpha.1：工具注册表运行代码与核心工具清单无变化；`dsh-ptc-runtime-node` 只保留持久 REPL 模式，PTC 组合用例改用宿主默认模式，并核对撤权后上一次程序保存的工具绑定调用失败。复查中发现并修复会话卸载时误撤自有工具准入（alpha.1 上同样存在）。
+
+| 执行 | rc.1 | alpha.1 |
+|---|---|---|
+| `npm test` | 537/537 通过 | 537/537 通过 |
+| `npm run test:composition` | 104 通过、0 失败、2 跳过 | 104 通过、0 失败、2 跳过 |
+
+未覆盖：真实 provider、在线 GUI 操作、更旧宿主的复跑、`check:quality`。
+
 ## 0.4.0-alpha.1 适配验收（2026-12-25，manifest 0.8.5）
 
 锚点为本机 DSH NEXT `app.asar` 解包到 `.probe/install-root-040a1`（Core `0.4.0-alpha.1`，Node `v24.22.3`），另向锚点放入测试用 `react-reconciler@0.34.0` 与 `scheduler@0.28.0`。真实宿主服务 + mock provider + 测试私有存储。
